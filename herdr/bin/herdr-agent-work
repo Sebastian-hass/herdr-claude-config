@@ -1,0 +1,510 @@
+#!/usr/bin/env python3
+"""What one Claude Code agent did: the worktrees it created, the MRs it opened, the files it edited,
+and its daily note in the vault. Read from the agent's own transcript, so it also covers work done
+before this script existed.
+
+Usage:
+  herdr-agent-work summary [--session S | --terminal T] [--counts]   JSON
+  herdr-agent-work files   [--session S | --terminal T]              JSON: files changed, per repo
+  herdr-agent-work diff    [--session S | --terminal T] --root R --file F
+  herdr-agent-work note    [--session S | --terminal T] [--create] [--date YYYY-MM-DD]
+  herdr-agent-work notes   [--date YYYY-MM-DD]                       every agent note of that day
+  herdr-agent-work session [--terminal T]                            the session a Herdr terminal shows
+
+Without --session/--terminal: this Claude session ($CLAUDE_CODE_SESSION_ID), else the session in
+this Herdr terminal ($HC_TERMINAL_ID). Used by the Claude statusline, the Herdr app panels
+(Changes, MR, Notes, the worktree/MR popups) and the /notas-agentes skill.
+"""
+
+import glob
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from datetime import date
+
+HOME = os.path.expanduser("~")
+PROJECTS = f"{HOME}/.claude/projects"
+SESSIONS = f"{HOME}/.local/state/herdr-app-resume/sessions.json"
+CACHE = f"{HOME}/.cache/herdr-agent-work"
+NOTES_CONFIG = f"{HOME}/.config/herdr-app/mods/notes/config.json"
+PARSER = 9  # bump when the facts read from a transcript change
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+MR_URL = re.compile(r"https?://[\w.-]+/([\w./-]+?)/-/merge_requests/(\d+)")
+os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", ""), "/home/linuxbrew/.linuxbrew/bin", f"{HOME}/.local/bin"])
+
+
+def git(cwd, *args, timeout=10):
+    try:
+        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=timeout)
+    except Exception:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def vault():
+    try:
+        folder = json.load(open(NOTES_CONFIG)).get("folder")
+    except Exception:
+        folder = None
+    return os.path.expanduser(folder or f"{HOME}/herdr-notas")
+
+
+# ── Which session ────────────────────────────────────────────────────────────
+
+def bare_title(title):
+    return re.sub(r"^[^\w]+", "", title or "").strip().casefold()
+
+
+def live_sessions():
+    """Claude's own record of running processes (~/.claude/sessions/<pid>.json), live ones only."""
+    out = []
+    for f in glob.glob(f"{HOME}/.claude/sessions/*.json"):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        if d.get("pid") and os.path.exists(f"/proc/{d['pid']}") and d.get("sessionId"):
+            out.append(d)
+    return out
+
+
+def full_session(prefix):
+    found = glob.glob(f"{PROJECTS}/*/{prefix}*.jsonl")
+    return os.path.basename(max(found, key=os.path.getmtime))[:-6] if found else None
+
+
+def session_of_terminal(terminal):
+    """The conversation a Herdr terminal shows. Its claude process may host its own session or an
+    attached background job (claude --bg / agents), so: the process's session or parked job, else any
+    live session, whose title is the terminal's title; else the parked job, else its own session;
+    else what the SessionStart hook recorded for the terminal."""
+    try:
+        info = json.loads(subprocess.run(["hc", "get", terminal, "--json"], capture_output=True, text=True, timeout=5).stdout)
+    except Exception:
+        info = {}
+    pid, title = (info.get("foreground") or {}).get("pid"), bare_title(info.get("title"))
+    live = live_sessions()
+    mine = next((d for d in live if d["pid"] == pid), None)
+    candidates = []
+    if mine:
+        if mine.get("parkedJobId"):
+            candidates.append(full_session(mine["parkedJobId"]))
+        candidates.append(mine["sessionId"])
+    candidates = [c for c in candidates if c and transcript(c)]
+    if title:
+        for c in candidates + [d["sessionId"] for d in live if d["sessionId"] not in candidates]:
+            facts = read_facts(c)
+            if facts and title in {bare_title(x) for x in facts.get("titles", [])}:
+                return c
+    if candidates:
+        return candidates[0]
+    try:
+        return (json.load(open(SESSIONS)).get(terminal) or {}).get("session")
+    except Exception:
+        return None
+
+
+def pick_session(args):
+    if args.get("session"):
+        return args["session"]
+    if args.get("terminal"):
+        return session_of_terminal(args["terminal"].split("/")[-1])
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") or session_of_terminal(os.environ.get("HC_TERMINAL_ID", ""))
+
+
+def transcript(session):
+    found = glob.glob(f"{PROJECTS}/*/{session}.jsonl")
+    return max(found, key=os.path.getmtime) if found else None
+
+
+# ── Reading a transcript (incremental, cached by offset) ─────────────────────
+
+def expand(word, env):
+    return re.sub(r"\$\{?(\w+)\}?", lambda m: env.get(m.group(1), m.group(0)), word).replace("~", HOME, 1) if word.startswith("~") or "$" in word else word
+
+
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
+
+
+def strip_heredocs(command):
+    """The command without here-document bodies (their text is data, not commands)."""
+    out, lines, i = [], command.split("\n"), 0
+    while i < len(lines):
+        out.append(lines[i])
+        ends = [m.group(2) for m in HEREDOC.finditer(lines[i])]
+        i += 1
+        for end in ends:
+            while i < len(lines) and lines[i].strip() != end:
+                i += 1
+            i += 1
+    return "\n".join(out)
+
+
+def words_of(text):
+    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|")
+    lex.whitespace = " \t\r"
+    lex.wordchars += "~$/{}.-=:@+%,"
+    return list(lex)
+
+
+def segments(command):
+    """Shell words per simple command, splitting on ; && || | and newlines (quotes respected)."""
+    command = strip_heredocs(command)
+    try:
+        words = words_of(command.replace("\n", " ; "))
+    except ValueError:
+        words = []
+        for line in command.split("\n"):  # an unbalanced quote spoils only its own line
+            try:
+                words += words_of(line) + [";"]
+            except ValueError:
+                pass
+    out, cur = [], []
+    for w in words:
+        if w in (";", "&&", "||", "|", "&", "\n") or set(w) <= set(";&|\n"):
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append(w)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def worktree_adds(command, cwd):
+    """The worktrees a Bash command creates: [{path, branch}], with simple $VAR and cd tracking."""
+    env, here, found = {"HOME": HOME}, cwd, []
+    for words in segments(command):
+        while words and re.match(r"^\w+=", words[0]):
+            k, v = words[0].split("=", 1)
+            env[k] = expand(v, env)
+            words = words[1:]
+        if not words:
+            continue
+        if words[0] == "cd" and len(words) > 1:
+            here = os.path.normpath(os.path.join(here, expand(words[1], env)))
+            continue
+        if words[0] != "git":
+            continue
+        base, i = here, 1
+        while i < len(words) and words[i].startswith("-"):
+            if words[i] == "-C" and i + 1 < len(words):
+                base = os.path.normpath(os.path.join(base, expand(words[i + 1], env)))
+                i += 2
+            elif words[i] == "-c":
+                i += 2
+            else:
+                i += 1
+        if words[i:i + 2] != ["worktree", "add"]:
+            continue
+        rest, branch, pos, j = words[i + 2:], None, [], 0
+        while j < len(rest):
+            w = rest[j]
+            if w in ("-b", "-B", "--orphan") and j + 1 < len(rest):
+                branch = expand(rest[j + 1], env)
+                j += 2
+            elif w in ("--reason",):
+                j += 2
+            elif w.startswith("-"):
+                j += 1
+            else:
+                pos.append(expand(w, env))
+                j += 1
+        if pos:
+            path = os.path.normpath(os.path.join(base, pos[0]))
+            found.append({"path": path, "branch": branch or (pos[1] if len(pos) > 1 else None), "from": base})
+    return found
+
+
+def creates_mr(command):
+    """A simple command runs `glab mr create` or the glab-mr skill's create-mr.sh (or POSTs merge_requests with glab api), or pushes with -o merge_request.create (not text that mentions them)."""
+    for words in segments(command):
+        while words and re.match(r"^\w+=", words[0]):
+            words = words[1:]
+        prog = os.path.basename(words[0]) if words else ""
+        if prog == "glab" and words[1:3] == ["mr", "create"]:
+            return True
+        if any(os.path.basename(w) == "create-mr.sh" for w in words[:2]):  # the glab-mr skill's script
+            return True
+        if prog == "glab" and words[1:2] == ["api"] and "POST" in words and any(w.rstrip("/").endswith("merge_requests") for w in words):
+            return True
+        if prog == "git" and "push" in words and any("merge_request.create" in w for w in words):
+            return True
+    return False
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+    return str(content or "")
+
+
+def read_facts(session):
+    path = transcript(session)
+    if not path:
+        return None
+    os.makedirs(CACHE, exist_ok=True)
+    cache = f"{CACHE}/{session}.json"
+    try:
+        facts = json.load(open(cache))
+        if facts.get("parser") != PARSER or facts.get("transcript") != path or facts["offsets"].get(path, 0) > os.path.getsize(path):
+            raise ValueError
+    except Exception:
+        facts = {"parser": PARSER, "session": session, "transcript": path, "offsets": {}, "cwd": None, "title": None, "titles": [],
+                 "worktrees": [], "mrs": [], "files": [], "pending": {}}
+    # The conversation, then its subagents (Agent tool), which often run the git and glab work.
+    files = [path] + sorted(glob.glob(f"{path[:-6]}/subagents/*.jsonl"))
+    changed = False
+    for f in files:
+        size, start = os.path.getsize(f), facts["offsets"].get(f, 0)
+        if size == start:
+            continue
+        with open(f, "rb") as fh:
+            fh.seek(start)
+            data = fh.read()
+        end = data.rfind(b"\n") + 1  # a half-written last line waits for the next read
+        read_lines(facts, data[:end].splitlines(), main=f == path)
+        facts["offsets"][f] = start + end
+        changed = True
+    if changed:
+        tmp = f"{cache}.{os.getpid()}.tmp"
+        json.dump(facts, open(tmp, "w"))
+        os.replace(tmp, cache)
+    return facts
+
+
+def read_lines(facts, lines, main):
+    for raw in lines:
+        try:
+            d = json.loads(raw)
+        except Exception:
+            continue
+        kind = d.get("type")
+        if kind in ("custom-title", "agent-name", "ai-title", "summary") and main:
+            name = d.get("customTitle") or d.get("agentName") or d.get("aiTitle") or d.get("title") or d.get("summary")
+            if name and name not in facts["titles"]:
+                facts["titles"].append(name)
+            if kind in ("custom-title", "agent-name"):
+                facts["title"] = name or facts["title"]
+            else:
+                facts["title"] = facts["title"] or name
+            continue
+        cwd = d.get("cwd")
+        if cwd and not facts["cwd"] and main:
+            facts["cwd"] = cwd
+        content = (d.get("message") or {}).get("content")
+        if not isinstance(content, list):
+            continue
+        for b in content:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use":
+                name, inp = b.get("name"), b.get("input") or {}
+                if name in EDIT_TOOLS:
+                    f = inp.get("file_path") or inp.get("notebook_path")
+                    if f and f not in facts["files"]:
+                        facts["files"].append(f)
+                elif name == "Bash":
+                    cmd = inp.get("command") or ""
+                    if "worktree" in cmd and "add" in cmd:
+                        for wt in worktree_adds(cmd, cwd or facts["cwd"] or HOME):
+                            wt["at"] = d.get("timestamp")
+                            facts["pending"][b["id"]] = facts["pending"].get(b["id"], []) + [{"wt": wt}]
+                    if creates_mr(cmd):
+                        facts["pending"][b["id"]] = facts["pending"].get(b["id"], []) + [{"mr": True, "at": d.get("timestamp"), "cwd": cwd}]
+                elif name == "EnterWorktree":
+                    facts["pending"][b["id"]] = [{"enter": True, "at": d.get("timestamp"), "cwd": cwd, "name": inp.get("name")}]
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in facts["pending"]:
+                out, failed = text_of(b.get("content")), bool(b.get("is_error"))
+                for p in facts["pending"].pop(b["tool_use_id"]):
+                    if "wt" in p and not failed:
+                        add_worktree(facts, p["wt"])
+                    elif p.get("mr"):
+                        for m in MR_URL.finditer(out):
+                            url = m.group(0)
+                            if not any(x["url"] == url for x in facts["mrs"]):
+                                facts["mrs"].append({"url": url, "project": m.group(1), "iid": int(m.group(2)), "at": p["at"], "cwd": p["cwd"]})
+                    elif p.get("enter") and not failed:
+                        m = re.search(r"(/\S+/\.claude/worktrees/[^\s'\"]+)", out)
+                        if m:
+                            add_worktree(facts, {"path": m.group(1).rstrip(".,"), "branch": None, "at": p["at"]})
+
+
+def add_worktree(facts, wt):
+    if not any(x["path"] == wt["path"] for x in facts["worktrees"]):
+        facts["worktrees"].append({"path": wt["path"], "branch": wt.get("branch"), "at": wt.get("at"), "from": wt.get("from")})
+
+
+# ── Describing it ────────────────────────────────────────────────────────────
+
+def repo_name(folder):
+    """The main checkout's folder name, also for a linked worktree."""
+    common = git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir", timeout=3)
+    if common:
+        return os.path.basename(os.path.dirname(common.rstrip("/"))) if common.rstrip("/").endswith(".git") else os.path.basename(common)
+    return None
+
+
+def describe_worktree(wt):
+    exists = os.path.isdir(wt["path"])
+    branch = (git(wt["path"], "branch", "--show-current", timeout=3) if exists else None) or wt.get("branch")
+    repo = (repo_name(wt["path"]) if exists else None) or (repo_name(wt["from"]) if wt.get("from") and os.path.isdir(wt["from"]) else None)
+    return {**wt, "exists": exists, "branch": branch, "repo": repo or os.path.basename(os.path.dirname(wt["path"]))}
+
+
+def note_path(facts, day):
+    folder = facts.get("cwd") or HOME
+    repo = repo_name(folder) or ("home" if folder == HOME else os.path.basename(folder))
+    return f"{vault()}/agentes/{day}/{day} {repo} {facts['session'][:8]}.md", repo
+
+
+def summary(facts, counts_only=False):
+    out = {"session": facts["session"], "title": facts["title"], "cwd": facts["cwd"],
+           "counts": {"worktrees": len(facts["worktrees"]), "mrs": len(facts["mrs"]), "files": len(files_in_git(facts))}}
+    if counts_only:
+        return out
+    out["worktrees"] = [describe_worktree(w) for w in facts["worktrees"]]
+    out["mrs"] = [{**m, "repo": m["project"].split("/")[-1]} for m in facts["mrs"]]
+    today = date.today().isoformat()
+    path, repo = note_path(facts, today)
+    out["repo"] = repo
+    out["note"] = {"today": path, "exists": os.path.exists(path), "latest": latest_note(facts)}
+    return out
+
+
+def latest_note(facts):
+    found = glob.glob(f"{vault()}/agentes/*/* {facts['session'][:8]}.md")
+    return max(found) if found else None
+
+
+def files_in_git(facts):
+    notes = vault() + "/"
+    edited = [f for f in facts["files"] if not f.startswith(notes)]
+    return edited
+
+
+def base_of(root):
+    for ref in ("origin/HEAD", "origin/main", "origin/master"):
+        mb = git(root, "merge-base", "HEAD", ref, timeout=5)
+        if mb:
+            return mb
+    return git(root, "rev-parse", "HEAD", timeout=5)
+
+
+def changed_files(facts):
+    """Per git checkout the agent touched: its files changed against the branch's fork point.
+    A worktree the agent created counts whole (its Bash edits too); elsewhere only the files it edited."""
+    roots = {}
+    for f in files_in_git(facts):
+        d = os.path.dirname(f)
+        while d and not os.path.isdir(d):
+            d = os.path.dirname(d)
+        root = git(d, "rev-parse", "--show-toplevel", timeout=3) if d else None
+        if root:
+            roots.setdefault(root, {"whole": False, "files": set()})["files"].add(os.path.relpath(f, root))
+    for wt in facts["worktrees"]:
+        if os.path.isdir(wt["path"]):
+            root = git(wt["path"], "rev-parse", "--show-toplevel", timeout=3)
+            if root:
+                roots.setdefault(root, {"whole": False, "files": set()})["whole"] = True
+    out = []
+    for root, want in roots.items():
+        base = base_of(root)
+        if not base:
+            continue
+        scope = [] if want["whole"] else ["--", *sorted(want["files"])]
+        stats = {}
+        num = subprocess.run(["git", "-C", root, "diff", "--numstat", "--no-renames", base, *scope], capture_output=True, text=True).stdout
+        for line in num.splitlines():
+            a, d_, p = line.split("\t", 2)
+            stats[p] = {"add": int(a) if a.isdigit() else 0, "del": int(d_) if d_.isdigit() else 0, "binary": a == "-"}
+        names = subprocess.run(["git", "-C", root, "diff", "--name-status", "--no-renames", base, *scope], capture_output=True, text=True).stdout
+        files = []
+        for line in names.splitlines():
+            s, p = line.split("\t", 1)
+            files.append({"path": p, "status": s[0], **stats.get(p, {"add": 0, "del": 0})})
+        untracked = subprocess.run(["git", "-C", root, "ls-files", "--others", "--exclude-standard", *scope], capture_output=True, text=True).stdout
+        for p in untracked.splitlines():
+            try:
+                n = sum(1 for _ in open(os.path.join(root, p), errors="replace"))
+            except Exception:
+                n = 0
+            files.append({"path": p, "status": "A", "add": n, "del": 0, "fresh": True})
+        if files:
+            out.append({"root": root, "repo": repo_name(root) or os.path.basename(root), "branch": git(root, "branch", "--show-current", timeout=3),
+                        "base": base[:10], "whole": want["whole"], "files": files})
+    return out
+
+
+def file_diff(root, path):
+    full = os.path.join(root, path)
+    tracked = subprocess.run(["git", "-C", root, "ls-files", "--error-unmatch", "--", path], capture_output=True).returncode == 0
+    if not tracked and os.path.isfile(full):
+        r = subprocess.run(["git", "diff", "--no-index", "--no-color", "/dev/null", full], capture_output=True, text=True)
+        return r.stdout
+    base = base_of(root)
+    return subprocess.run(["git", "-C", root, "diff", "--no-color", "--no-ext-diff", base, "--", path], capture_output=True, text=True).stdout
+
+
+# ── The vault ────────────────────────────────────────────────────────────────
+
+def create_note(facts, path, repo, day):
+    if os.path.exists(path):
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    title = facts.get("title") or repo
+    with open(path, "w") as f:
+        f.write(f"---\nfecha: {day}\nagente: \"{title}\"\nrepo: {repo}\nsesion: {facts['session']}\ntags: [agente, diario]\n---\n\n"
+                f"# {day} · {title}\n\n## Hecho hoy\n\n## Pendiente\n\n## Relacionado\n")
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    cmd, args, flags, i = argv[0], {}, set(), 1
+    while i < len(argv):
+        if argv[i] in ("--session", "--terminal", "--root", "--file", "--date"):
+            args[argv[i][2:]] = argv[i + 1]
+            i += 2
+        else:
+            flags.add(argv[i])
+            i += 1
+    day = args.get("date") or date.today().isoformat()
+    if cmd == "notes":
+        found = sorted(glob.glob(f"{vault()}/agentes/{day}/*.md"))
+        print(json.dumps({"vault": vault(), "date": day, "notes": found}, indent=1))
+        return 0
+    session = pick_session(args)
+    facts = read_facts(session) if session else None
+    if not facts:
+        print(json.dumps({"error": "no Claude session found", "session": session}))
+        return 1
+    if cmd == "session":
+        print(session)
+    elif cmd == "summary":
+        print(json.dumps(summary(facts, "--counts" in flags), indent=None if "--counts" in flags else 1))
+    elif cmd == "files":
+        print(json.dumps({"session": session, "repos": changed_files(facts)}))
+    elif cmd == "diff":
+        sys.stdout.write(file_diff(args["root"], args["file"]))
+    elif cmd == "note":
+        path, repo = note_path(facts, day)
+        if "--create" in flags:
+            create_note(facts, path, repo, day)
+        print(path)
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

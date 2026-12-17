@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Prints one day's summary of every Herdr app space, as a Markdown section (in Spanish).
+
+Usage: herdr-today [YYYY-MM-DD | --yesterday]   (default: today; --yesterday is the last workday)
+
+For each local space folder: your commits that day (any local branch), the MR of its
+branch when it's open or changed that day (its state now), and the Claude conversations
+with messages that day in the folders its terminals use. Used by the Notes
+"Today" and "Yesterday" buttons.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+
+PROJECTS = os.path.expanduser("~/.claude/projects")
+TRUNK = {"main", "master", "develop", "dev"}
+# Started by the app from the desktop menu, PATH lacks shell-only entries (Homebrew's glab).
+os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", ""), "/home/linuxbrew/.linuxbrew/bin", os.path.expanduser("~/.linuxbrew/bin"), "/opt/homebrew/bin", os.path.expanduser("~/.local/bin")])
+
+
+def last_workday(today):
+    d = today - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+
+
+def pick_day(args):
+    today = date.today()
+    if not args:
+        return today
+    if args[0] == "--yesterday":
+        return last_workday(today)
+    return date.fromisoformat(args[0])
+
+
+DAY = pick_day(sys.argv[1:])
+START = datetime.combine(DAY, datetime.min.time())
+END = START + timedelta(days=1)
+
+
+def run(cmd, cwd=None, timeout=20):
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return r.stdout if r.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def spaces():
+    """Space name -> {folder, cwds}: the space folder plus where its terminals are."""
+    try:
+        ls = json.loads(run(["herdr-app", "ls"]) or "{}").get("spaces", [])
+    except json.JSONDecodeError:
+        ls = []
+    out = {s["name"]: {"folder": s.get("folder"), "cwds": {s.get("folder")}} for s in ls if not s.get("machine") and s.get("folder")}
+    try:
+        for t in json.loads(run(["hc", "ls", "--json"]) or "{}").get("terminals", []):
+            name = (t.get("where") or "").split(" / ")[0]
+            if name in out and t.get("cwd"):
+                out[name]["cwds"].add(t["cwd"])
+    except json.JSONDecodeError:
+        pass
+    return out
+
+
+def on_day(ts):
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone().date() == DAY
+    except (ValueError, AttributeError):
+        return False
+
+
+def conversation(path):
+    """The conversation's title, if it has a message on DAY."""
+    found = first = named = None
+    active = False
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                if '"type"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not active and o.get("type") in ("user", "assistant") and on_day(o.get("timestamp")):
+                    active = True
+                if o.get("aiTitle"):
+                    found = o["aiTitle"]
+                elif o.get("type") == "summary" and o.get("summary"):
+                    found = found or o["summary"]
+                elif o.get("customTitle"):
+                    named = o["customTitle"]
+                if not first and o.get("type") == "user" and isinstance((o.get("message") or {}).get("content"), str):
+                    c = o["message"]["content"].strip()
+                    if c and not c.startswith("<"):
+                        first = c[:80]
+    except OSError:
+        return None
+    return (found or first or named) if active else None
+
+
+def conversations(cwds):
+    titles = []
+    for cwd in cwds:
+        d = os.path.join(PROJECTS, re.sub(r"[^A-Za-z0-9]", "-", cwd))
+        if not os.path.isdir(d):
+            continue
+        for f in os.listdir(d):
+            p = os.path.join(d, f)
+            # A file last touched before the day has no message on it.
+            if f.endswith(".jsonl") and os.path.getmtime(p) >= START.timestamp():
+                t = conversation(p)
+                if t and t not in titles:
+                    titles.append(t)
+    return titles
+
+
+def repo(folder, email):
+    branch = run(["git", "-C", folder, "branch", "--show-current"]).strip()
+    commits = run(["git", "-C", folder, "log", "--branches", "--no-merges", f"--since={START:%Y-%m-%d %H:%M}", f"--until={END:%Y-%m-%d %H:%M}",
+                   f"--author={email}", "--format=%h %s"]).splitlines() if email else []
+    mr = None
+    if branch and branch not in TRUNK:
+        try:
+            d = json.loads(run(["glab", "mr", "view", branch, "-F", "json"], cwd=folder) or "null")
+        except json.JSONDecodeError:
+            d = None
+        if d and (d.get("state") == "opened" or on_day(d.get("updated_at"))):
+            pipe = (d.get("head_pipeline") or {}).get("status") or "sin pipeline"
+            mr = f"MR !{d['iid']} · {d.get('state')} · pipeline {pipe} · {d.get('detailed_merge_status') or ''}".rstrip(" ·")
+    return branch, commits, mr
+
+
+def main():
+    email = run(["git", "config", "--global", "user.email"]).strip()
+    sp = spaces()
+    folders = {}
+    for name, s in sp.items():
+        folders.setdefault(s["folder"], {"names": [], "cwds": set()})
+        folders[s["folder"]]["names"].append(name)
+        folders[s["folder"]]["cwds"] |= s["cwds"]
+    with ThreadPoolExecutor(8) as pool:
+        repos = dict(zip(folders, pool.map(lambda f: repo(f, email), folders)))
+    today = DAY == date.today()
+    head = f"## Generado a las {time.strftime('%H:%M')}" if today else f"## Resumen del {DAY:%d/%m} · generado el {time.strftime('%d/%m %H:%M')}"
+    lines = [head, ""]
+    quiet, seen = [], set()
+    for folder, info in folders.items():
+        branch, commits, mr = repos[folder]
+        talks = [t for t in conversations(info["cwds"]) if t not in seen]
+        seen.update(talks)
+        if not (commits or talks or (mr and (today or commits or talks))):
+            quiet.append(", ".join(info["names"]))
+            continue
+        lines.append(f"### {', '.join(info['names'])} · {os.path.basename(folder)}" + (f" ({branch})" if branch else ""))
+        if commits:
+            lines.append(f"- {len(commits)} commit{'s' if len(commits) > 1 else ''}:")
+            lines += [f"  - {c}" for c in commits[:15]]
+        if mr:
+            lines.append(f"- {mr}" + ("" if today else " (estado actual)"))
+        for t in talks:
+            lines.append(f"- Conversación: {t}")
+        lines.append("")
+    if quiet:
+        lines += [f"Sin actividad {'hoy' if today else 'ese día'}: {', '.join(quiet)}", ""]
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

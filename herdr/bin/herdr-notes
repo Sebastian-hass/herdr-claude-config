@@ -1,0 +1,5 @@
+#!/bin/sh
+# Started from the Herdr app's + menu ("Annotations"): show or hide the notes window, then close this tab.
+herdr-app do mod.open --name notes-key >/dev/null
+tab=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null | python3 -I -c 'import json,sys; print((json.load(sys.stdin).get("labels") or {}).get("herdr.tab") or "")')
+[ -n "$tab" ] && herdr-app do tab.close --id "$tab" >/dev/null

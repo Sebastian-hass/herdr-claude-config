@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Asks every Claude agent in Herdr that worked that day to write its daily note (/notas-agentes diario).
+
+Run by the systemd user timer herdr-agent-diary.timer (18:30, then every 15 minutes until 19:30,
+and hourly from 09:00 to 17:00 for catch-ups).
+Types into an agent only while it is idle (`hc send --if idle`), never into a working or blocked
+one: those are retried on the next run. Each agent is asked once per day.
+Before 18:30 (the laptop was asleep at 18:30 and systemd runs the missed timer on resume) it
+catches up the most recent of the last 4 days not yet complete (some agent that worked that day
+still not asked), asking for that day's note.
+
+Usage: herdr-agent-diary [--dry-run]
+"""
+
+import glob
+import json
+import os
+import subprocess
+import sys
+import re
+from datetime import date, datetime, time, timedelta
+
+HOME = os.path.expanduser("~")
+STATE = f"{HOME}/.local/state/herdr-agent-work"
+PROMPT = "/notas-agentes diario"
+os.environ["PATH"] = os.pathsep.join([f"{HOME}/.local/bin", "/home/linuxbrew/.linuxbrew/bin", os.environ.get("PATH", "")])
+
+
+def worked_on(session, day):
+    """Any message of the conversation or its subagents with a local timestamp on that day."""
+    files = glob.glob(f"{HOME}/.claude/projects/*/{session}.jsonl")
+    files += [x for f in files for x in glob.glob(f"{f[:-6]}/subagents/*.jsonl")]
+    start = datetime.combine(day, time())
+    for f in files:
+        if datetime.fromtimestamp(os.path.getmtime(f)) < start:
+            continue
+        with open(f, errors="replace") as fh:
+            for m in re.finditer(r'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)', fh.read()):
+                if datetime.fromisoformat(m.group(1) + "+00:00").astimezone().date() == day:
+                    return True
+    return False
+
+
+def target_day():
+    now = datetime.now()
+    if now.time() >= time(18, 30):
+        return now.date()
+    for back in range(1, 5):
+        day = now.date() - timedelta(days=back)
+        try:
+            complete = json.load(open(f"{STATE}/diary-{day.isoformat()}.json")).get("complete")
+        except Exception:
+            complete = False
+        if not complete:
+            return day
+    return None
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+    os.makedirs(STATE, exist_ok=True)
+    day = target_day()
+    if not day:
+        print("nothing to catch up")
+        return
+    prompt = PROMPT if day == date.today() else f"{PROMPT} {day.isoformat()}"
+    print(f"day {day.isoformat()}")
+    done_file = f"{STATE}/diary-{day.isoformat()}.json"
+    try:
+        done = set(json.load(open(done_file)).get("sent", []))
+    except Exception:
+        done = set()
+    pending = 0
+    terminals = json.loads(subprocess.run(["hc", "ls", "--json"], capture_output=True, text=True, timeout=20).stdout or "{}").get("terminals", [])
+    for t in terminals:
+        address = t.get("address")
+        if t.get("agent") != "claude" or t.get("state") != "live":
+            continue
+        # The conversation this terminal shows (its own, or an attached background job).
+        session = subprocess.run(["herdr-agent-work", "session", "--terminal", address], capture_output=True, text=True, timeout=30).stdout.strip()
+        if not session or session in done:
+            continue
+        if not worked_on(session, day):
+            continue
+        status = t.get("status")
+        if status not in ("idle", "done"):
+            print(f"{address}: {status}, next run")
+            pending += 1
+            continue
+        if dry:
+            print(f"{address}: would send to {session[:8]} ({t.get('where')})")
+            continue
+        # done = finished its turn (Claude's Stop hook): waiting like idle. send refuses a blocked one anyway.
+        guard = ["--if", "idle"] if status == "idle" else []
+        r = subprocess.run(["hc", "send", *guard, address, prompt], capture_output=True, text=True, timeout=30)
+        print(f"{address}: {'sent' if r.returncode == 0 else 'skipped: ' + (r.stderr or r.stdout).strip()}")
+        if r.returncode == 0:
+            done.add(session)
+        else:
+            pending += 1
+    if not dry:
+        with open(done_file, "w") as f:
+            json.dump({"sent": sorted(done), "complete": pending == 0}, f)
+
+
+if __name__ == "__main__":
+    main()

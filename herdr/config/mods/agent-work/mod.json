@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Agent worktrees", "overlay": { "kind": "window", "key": "agent-work", "width": 480, "height": 420 }, "link_handlers": [{ "kind": "url", "pattern": "^herdr-agent://" }] }

@@ -1,0 +1,9 @@
+herdr-claude-config
+
+The following mods are derived from mods shipped with the Herdr app, which is
+licensed under the Apache License 2.0, and were modified:
+
+- herdr/config/mods/agent-changes (from "changes"): per-agent diffs
+- herdr/config/mods/agents-mascots (from "agents" 0.1.15): mascot cards
+- herdr/config/mods/tabs-mascots (from "tabs" 0.1.15)
+- herdr/config/mods/files-mascots (from "files"): editing support
