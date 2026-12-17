@@ -49,7 +49,7 @@ Then merge `claude/settings.example.json` into `~/.claude/settings.json`
 
 | Path | Installs to |
 |---|---|
-| `herdr/config/` | `~/.config/herdr-app/` (mods, layout, keys, programs, icons) |
+| `herdr/config/` | `~/.config/herdr-app/` (mods, layout, keys, programs, icons; `keys.macos.json` becomes `keys.json` on macOS) |
 | `herdr/bin/` | `~/.local/bin/` (`herdr-agent-work`, `herdr-agent-diary`, …) |
 | `herdr/launchd/` | `~/Library/LaunchAgents/` (macOS; log in `~/Library/Logs/herdr-agent-diary.log`) |
 | `herdr/systemd/` | `~/.config/systemd/user/` (Linux) |

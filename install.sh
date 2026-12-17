@@ -19,9 +19,12 @@ put() { # put <source> <target> [mode]
 }
 
 # Herdr app: mods, layout, keys, programs, icons
-(cd "$SRC/herdr/config" && find . -type f) | while read -r f; do
+(cd "$SRC/herdr/config" && find . -type f ! -name 'keys*.json') | while read -r f; do
   put "$SRC/herdr/config/$f" "$HOME/.config/herdr-app/${f#./}"
 done
+# Key bindings: cmd-based on macOS (keys.macos.json), ctrl/alt-based on Linux (keys.json)
+if [ "$(uname)" = Darwin ]; then KEYS=keys.macos.json; else KEYS=keys.json; fi
+put "$SRC/herdr/config/$KEYS" "$HOME/.config/herdr-app/keys.json"
 
 # Helper scripts (per-agent work, daily notes, + menu programs)
 for f in "$SRC"/herdr/bin/*; do put "$f" "$HOME/.local/bin/$(basename "$f")" 755; done
