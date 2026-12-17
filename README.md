@@ -34,7 +34,7 @@ Herdr app: per-agent worktrees, MRs, diffs and daily notes.
 ## Install
 
 ```sh
-git clone https://github.com/<you>/herdr-claude-config.git
+git clone https://github.com/Sebastian-hass/herdr-claude-config.git
 cd herdr-claude-config
 ./install.sh --dry-run   # see what would change
 ./install.sh             # every overwritten file is backed up as *.bak-<time>
