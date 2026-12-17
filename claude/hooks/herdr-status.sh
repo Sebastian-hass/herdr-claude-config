@@ -20,7 +20,7 @@ esac
 pid=$PPID
 while [ "${pid:-0}" -gt 1 ]; do
   tty=$(ps -o tty= -p "$pid" | tr -d ' ')
-  case "$tty" in pts/*) printf '\033]7501;%s:app=claude\007' "$report" > "/dev/$tty"; exit 0 ;; esac
+  case "$tty" in pts/*|ttys*) printf '\033]7501;%s:app=claude\007' "$report" > "/dev/$tty"; exit 0 ;; esac
   pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
 done
 exit 0

@@ -240,9 +240,9 @@ process.stdin.on('end', () => {
   }
   const wtName = data?.workspace?.git_worktree ?? data?.worktree?.name ?? null;
 
-  // ── Worktrees y MRs de este agente ────────────────────────────────────────
+  // ── Worktrees y PRs de este agente ────────────────────────────────────────
   // herdr-agent-work lee el transcript de ESTA sesion (incremental, con cache)
-  // y cuenta los worktrees que creo y las MRs que abrio el agente, no los del
+  // y cuenta los worktrees que creo y los PRs que abrio el agente, no los del
   // repo ni los de otros agentes. Cada numero es un enlace OSC 8 a
   // herdr-agent://<tipo>/<sesion>, que el mod agent-work de Herdr abre con el
   // detalle (repo, rama, ruta, URL).
@@ -343,10 +343,10 @@ process.stdin.on('end', () => {
     agentsPart = ` ${LGREEN}⚙${agents.total}${RESET}${here}`;
   }
 
-  // ⑂N worktrees creados por este agente;  MR N merge requests que abrio.
+  // ⑂N worktrees creados por este agente;  PR N pull requests que abrio.
   const sid = data?.session_id;
   const wtN = work?.worktrees > 0 ? ` ${link(`herdr-agent://worktrees/${sid}`, `${DIM}⑂${work.worktrees}${RESET}`)}` : '';
-  const mrN = work?.mrs > 0 ? ` ${link(`herdr-agent://mrs/${sid}`, `${BLUE}MR ${work.mrs}${RESET}`)}` : '';
+  const mrN = work?.mrs > 0 ? ` ${link(`herdr-agent://mrs/${sid}`, `${BLUE}PR ${work.mrs}${RESET}`)}` : '';
 
   const line1 = `${userPart} ${arrow} ${dirPart}${gitPart}${wtN}${mrN}${statusPart}${rcPart}${agentsPart}`;
 

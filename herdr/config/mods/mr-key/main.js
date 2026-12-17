@@ -1,5 +1,5 @@
-// Bound to ctrl-alt-m: where the right column has a MR panel, show or hide it
-// like Files and Changes; elsewhere, show or hide the floating MR window.
+// Bound to ctrl-alt-m: where the right column has a PR panel, show or hide it
+// like Files and Changes; elsewhere, show or hide the floating PR window.
 
 import { View, div } from "gpui-kit";
 import { run, layout, props, closeOverlay } from "herdr";

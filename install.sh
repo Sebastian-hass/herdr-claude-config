@@ -26,8 +26,28 @@ done
 # Helper scripts (per-agent work, daily notes, + menu programs)
 for f in "$SRC"/herdr/bin/*; do put "$f" "$HOME/.local/bin/$(basename "$f")" 755; done
 
-# Daily agent notes timer (systemd user units, Linux only)
-if command -v systemctl >/dev/null 2>&1; then
+# Notes vault (Obsidian): ~/herdr-notas, agent notes under agentes/<day>/
+VAULT="$HOME/herdr-notas"
+if [ "$DRY" -eq 1 ]; then echo "would create vault $VAULT"
+elif [ ! -d "$VAULT/agentes" ] || [ ! -d "$VAULT/.obsidian" ]; then
+  mkdir -p "$VAULT/agentes" "$VAULT/.obsidian"
+  [ -e "$VAULT/.obsidian/app.json" ] || printf '{\n  "newFileLocation": "root",\n  "alwaysUpdateLinks": true\n}\n' > "$VAULT/.obsidian/app.json"
+  echo "vault   $VAULT"
+fi
+
+# Daily agent notes timer: launchd agent on macOS, systemd user units on Linux
+if [ "$(uname)" = Darwin ]; then
+  PLIST="$HOME/Library/LaunchAgents/com.herdr.agent-diary.plist"
+  TMP=$(mktemp)
+  sed "s|__HOME__|$HOME|g" "$SRC/herdr/launchd/com.herdr.agent-diary.plist" > "$TMP"
+  put "$TMP" "$PLIST" 644
+  rm -f "$TMP"
+  if [ "$DRY" -eq 0 ]; then
+    mkdir -p "$HOME/Library/Logs"
+    launchctl bootout "gui/$(id -u)/com.herdr.agent-diary" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$PLIST" && echo "launchd com.herdr.agent-diary loaded"
+  fi
+elif command -v systemctl >/dev/null 2>&1; then
   for f in "$SRC"/herdr/systemd/*; do put "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
   [ "$DRY" -eq 1 ] || { systemctl --user daemon-reload && systemctl --user enable --now herdr-agent-diary.timer; }
 fi

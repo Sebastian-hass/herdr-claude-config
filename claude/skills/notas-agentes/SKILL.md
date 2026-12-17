@@ -22,7 +22,7 @@ Todo sale de `herdr-agent-work` (en el PATH), que identifica tu sesión solo:
 | Comando | Qué da |
 |---|---|
 | `herdr-agent-work note --create` | ruta de tu nota de hoy (la crea con plantilla si falta) |
-| `herdr-agent-work summary` | JSON con tus worktrees (repo, rama, ruta), MRs (URL, repo, iid), título y nota |
+| `herdr-agent-work summary` | JSON con tus worktrees (repo, rama, ruta), PRs (URL, repo, número), título y nota |
 | `herdr-agent-work files` | JSON con los ficheros que cambiaste, por repo y rama |
 | `herdr-agent-work notes [--date YYYY-MM-DD]` | notas de todos los agentes de ese día |
 
@@ -39,13 +39,13 @@ de tiempo de tu conversación para separar ese día de los siguientes.
 2. Rellena `## Hecho hoy` con viñetas cortas y factuales, solo del día de la nota (mira tu conversación;
    lo de días anteriores ya está en otras notas):
    - qué se hizo y para qué, con el ticket (`ENG-xxxx`) si lo hay;
-   - repo y rama de cada cambio; MRs con su URL; worktrees creados (ruta);
+   - repo y rama de cada cambio; PRs con su URL; worktrees creados (ruta);
    - resultados medidos (filas, particiones, tests) en vez de "funciona".
 3. `## Pendiente`: lo que quedó a medias o bloqueado y qué falta para seguir. Vacío si nada.
 4. Conexiones: `herdr-agent-work notes` y lee las notas de **los otros** agentes de hoy (y, si
    tu trabajo viene de días anteriores, tu nota anterior: `ls ~/herdr-notas/agentes/*/*<sesión8>.md`).
    Hay relación si comparten ticket, repo/rama, cliente o planta, o si una depende de la otra
-   (una MR que otra necesita, un dato que otra corrigió). Por cada relación real:
+   (un PR que otra necesita, un dato que otra corrigió). Por cada relación real:
    - en tu `## Relacionado`: `- [[<nombre del fichero sin .md>]]: <por qué, una línea>`;
    - en la nota del otro agente, **solo** en su sección `## Relacionado`, el enlace de vuelta
      a la tuya con el motivo. No toques nada más de su nota.

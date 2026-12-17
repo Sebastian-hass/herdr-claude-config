@@ -1,5 +1,5 @@
-// Ctrl-click on the Claude statusline's ⑂N / MR N (OSC 8 links herdr-agent://<kind>/<session>):
-// worktrees open this mod's window, MRs open the MR window, both for that agent's session.
+// Ctrl-click on the Claude statusline's ⑂N / PR N (OSC 8 links herdr-agent://<kind>/<session>):
+// worktrees open this mod's window, PRs open the PR window (mod "mr"), both for that agent's session.
 import { openOverlay } from "herdr";
 
 export function handleLink({ link }) {

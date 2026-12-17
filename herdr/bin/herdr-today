@@ -3,7 +3,7 @@
 
 Usage: herdr-today [YYYY-MM-DD | --yesterday]   (default: today; --yesterday is the last workday)
 
-For each local space folder: your commits that day (any local branch), the MR of its
+For each local space folder: your commits that day (any local branch), the GitHub PR of its
 branch when it's open or changed that day (its state now), and the Claude conversations
 with messages that day in the folders its terminals use. Used by the Notes
 "Today" and "Yesterday" buttons.
@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 
 PROJECTS = os.path.expanduser("~/.claude/projects")
 TRUNK = {"main", "master", "develop", "dev"}
-# Started by the app from the desktop menu, PATH lacks shell-only entries (Homebrew's glab).
+# Started by the app from the desktop menu, PATH lacks shell-only entries (Homebrew's gh).
 os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", ""), "/home/linuxbrew/.linuxbrew/bin", os.path.expanduser("~/.linuxbrew/bin"), "/opt/homebrew/bin", os.path.expanduser("~/.local/bin")])
 
 
@@ -130,12 +130,15 @@ def repo(folder, email):
     mr = None
     if branch and branch not in TRUNK:
         try:
-            d = json.loads(run(["glab", "mr", "view", branch, "-F", "json"], cwd=folder) or "null")
+            d = json.loads(run(["gh", "pr", "view", branch, "--json", "number,state,updatedAt,mergeStateStatus,statusCheckRollup"], cwd=folder) or "null")
         except json.JSONDecodeError:
             d = None
-        if d and (d.get("state") == "opened" or on_day(d.get("updated_at"))):
-            pipe = (d.get("head_pipeline") or {}).get("status") or "sin pipeline"
-            mr = f"MR !{d['iid']} · {d.get('state')} · pipeline {pipe} · {d.get('detailed_merge_status') or ''}".rstrip(" ·")
+        if d and (d.get("state") == "OPEN" or on_day(d.get("updatedAt"))):
+            checks = d.get("statusCheckRollup") or []
+            ends = [c.get("conclusion") or c.get("state") for c in checks]
+            pipe = ("sin checks" if not checks else "fallan" if any(e in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED") for e in ends)
+                    else "en curso" if any(c.get("status") not in (None, "COMPLETED") or e in ("PENDING", "EXPECTED") for c, e in zip(checks, ends)) else "pasan")
+            mr = f"PR #{d['number']} · {d.get('state', '').lower()} · checks {pipe} · {(d.get('mergeStateStatus') or '').lower()}".rstrip(" ·")
     return branch, commits, mr
 
 

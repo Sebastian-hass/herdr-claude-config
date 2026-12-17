@@ -109,7 +109,7 @@ export default class Tabs extends View {
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .child(panelButton("notes", "Notes", "my-icons/notes.svg"))
-      .child(panelButton("mr", "MR", "my-icons/mr.svg"))
+      .child(panelButton("mr", "PR", "my-icons/mr.svg"))
       .child(h_flex().id("open-vscode").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(t.chrome).text_color(t.muted).hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .tooltip("Open the focused folder's repository in VS Code (code .)")

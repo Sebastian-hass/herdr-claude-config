@@ -1,24 +1,26 @@
 # Herdr app + Claude Code setup
 
 My setup for running several Claude Code agents side by side in the
-Herdr app: per-agent worktrees, MRs, diffs and daily notes.
+Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macOS and Linux.
 
 ## What it does
 
 - **Per-agent counters in the Claude statusline.** `⑂N` is the worktrees that
-  agent created and `MR N` the merge requests it opened. Both come from the
+  agent created and `PR N` the pull requests it opened. Both come from the
   agent's own transcript (subagents included), not from the repository.
   Ctrl-click them to open the details in Herdr.
 - **Herdr panels that follow the focused agent:**
   - **Changes** (`agent-changes`): diffs of everything that agent changed, in
     every repo and worktree it touched. With no agent focused it behaves like
     Herdr's own Changes panel.
-  - **MR** (`mr`): the agent's MRs in any repo, with pipeline, approvals, open
-    threads and merge status (GitLab, through `glab`).
+  - **PR** (mod `mr`): the agent's GitHub PRs in any repo, with checks, reviews,
+    unresolved threads and merge status (through `gh`). Without an agent focused,
+    the PR of the focused folder's branch. GitLab MRs are still detected and
+    listed, and open in the browser.
   - **Notes** (`notes`): the agent's daily note in an Obsidian vault
     (`~/herdr-notas/agentes/<day>/`).
-- **Daily notes.** At 18:30 a systemd user timer asks each idle agent that
-  worked that day to run `/notas-agentes diario`: it writes what it did and
+- **Daily notes.** At 18:30 a timer (launchd on macOS, systemd on Linux) asks
+  each idle agent that worked that day to run `/notas-agentes diario`: it writes what it did and
   links related notes of the other agents. If the laptop was asleep, it
   catches up the missed day.
 - **Mascot layout** (`layouts/mascots.json`): agents sidebar with mascots, tabs
@@ -28,8 +30,8 @@ Herdr app: per-agent worktrees, MRs, diffs and daily notes.
 
 - Herdr app and its `hc` CLI
 - Claude Code, Python 3, Node.js, git
-- `glab` (GitLab CLI) for the MR panel; `jq` for the status hook
-- Linux with systemd for the 18:30 timer (the rest works without it)
+- `gh` (GitHub CLI, logged in with `gh auth login`) for the PR panel; `jq` for the status hook
+- Obsidian (optional) to browse the vault `~/herdr-notas`, which `install.sh` creates
 
 ## Install
 
@@ -49,7 +51,8 @@ Then merge `claude/settings.example.json` into `~/.claude/settings.json`
 |---|---|
 | `herdr/config/` | `~/.config/herdr-app/` (mods, layout, keys, programs, icons) |
 | `herdr/bin/` | `~/.local/bin/` (`herdr-agent-work`, `herdr-agent-diary`, …) |
-| `herdr/systemd/` | `~/.config/systemd/user/` |
+| `herdr/launchd/` | `~/Library/LaunchAgents/` (macOS; log in `~/Library/Logs/herdr-agent-diary.log`) |
+| `herdr/systemd/` | `~/.config/systemd/user/` (Linux) |
 | `claude/` | `~/.claude/` (hooks, statusline, `notas-agentes` skill) |
 
 ## How the per-agent tracking works
@@ -60,8 +63,9 @@ records:
 
 - worktrees created by `git worktree add` (with simple `$VAR` and `cd` tracking)
   or `EnterWorktree`;
-- MRs created by `glab mr create`, a `glab-mr` `create-mr.sh` script,
-  `glab api -X POST …/merge_requests` or `git push -o merge_request.create`;
+- PRs created by `gh pr create` or `gh api -X POST …/pulls` (and GitLab MRs by
+  `glab mr create`, `create-mr.sh`, `glab api -X POST …/merge_requests` or
+  `git push -o merge_request.create`);
 - files edited with the Edit/Write tools.
 
 A Herdr terminal is mapped to the conversation it shows through

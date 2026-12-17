@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Asks every Claude agent in Herdr that worked that day to write its daily note (/notas-agentes diario).
 
-Run by the systemd user timer herdr-agent-diary.timer (18:30, then every 15 minutes until 19:30,
+Run by the systemd user timer herdr-agent-diary.timer on Linux, or the launchd agent com.herdr.agent-diary on
+macOS (18:30, then every 15 minutes until 19:30,
 and hourly from 09:00 to 17:00 for catch-ups).
 Types into an agent only while it is idle (`hc send --if idle`), never into a working or blocked
 one: those are retried on the next run. Each agent is asked once per day.
-Before 18:30 (the laptop was asleep at 18:30 and systemd runs the missed timer on resume) it
+Before 18:30 (the laptop was asleep at 18:30 and systemd/launchd runs the missed timer on wake) it
 catches up the most recent of the last 4 days not yet complete (some agent that worked that day
 still not asked), asking for that day's note.
 
@@ -23,7 +24,7 @@ from datetime import date, datetime, time, timedelta
 HOME = os.path.expanduser("~")
 STATE = f"{HOME}/.local/state/herdr-agent-work"
 PROMPT = "/notas-agentes diario"
-os.environ["PATH"] = os.pathsep.join([f"{HOME}/.local/bin", "/home/linuxbrew/.linuxbrew/bin", os.environ.get("PATH", "")])
+os.environ["PATH"] = os.pathsep.join([f"{HOME}/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", os.environ.get("PATH", "")])
 
 
 def worked_on(session, day):
@@ -74,7 +75,7 @@ def main():
     terminals = json.loads(subprocess.run(["hc", "ls", "--json"], capture_output=True, text=True, timeout=20).stdout or "{}").get("terminals", [])
     for t in terminals:
         address = t.get("address")
-        if t.get("agent") != "claude" or t.get("state") != "live":
+        if t.get("agent") not in ("claude", "claude-code") or t.get("state") != "live":
             continue
         # The conversation this terminal shows (its own, or an attached background job).
         session = subprocess.run(["herdr-agent-work", "session", "--terminal", address], capture_output=True, text=True, timeout=30).stdout.strip()
