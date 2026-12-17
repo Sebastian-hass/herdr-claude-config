@@ -26,6 +26,13 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
 - **Mascot layout** (`layouts/mascots.json`): agents sidebar with mascots, tabs
   and a Files panel with editing.
 
+- **Codex too.** Herdr shows Codex agents natively; `install.sh` gives Codex a
+  footer close to the Claude statusline (`codex/config.example.toml`).
+- **Shared global rules.** `~/.agents/AGENTS.md` (private, not in this repo) is
+  the one file of global instructions: `~/.claude/CLAUDE.md` and
+  `~/.codex/AGENTS.md` are symlinks to it, so Claude Code and Codex agents both
+  read it. A file already at either path is appended to it and backed up.
+
 ## Requirements
 
 - Herdr app and its `hc` CLI

@@ -1,0 +1,5 @@
+# Codex footer close to the Claude statusline (merged into ~/.codex/config.toml by install.sh).
+# Codex status in Herdr needs nothing: Herdr detects Codex natively.
+[tui]
+status_line = ["model-with-reasoning", "current-dir", "git-branch", "pull-request-number", "context-used", "five-hour-limit", "weekly-limit"]
+status_line_use_colors = true
