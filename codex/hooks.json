@@ -1,0 +1,16 @@
+{
+  "description": "Herdr app: record which Codex thread runs in which Herdr terminal",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$HOME/.codex/hooks/herdr-codex-session.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

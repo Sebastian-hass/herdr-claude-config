@@ -61,21 +61,23 @@ put "$SRC/claude/statusline/statusline.js" "$HOME/.claude/statusline/statusline.
 put "$SRC/claude/skills/notas-agentes/SKILL.md" "$HOME/.claude/skills/notas-agentes/SKILL.md"
 put "$SRC/claude/RTK.md" "$HOME/.claude/RTK.md"
 
-# Codex: statusline footer (only when config.toml doesn't set one yet)
-CODEX_CFG="$HOME/.codex/config.toml"
-if command -v codex >/dev/null 2>&1 && ! grep -q '^status_line *=' "$CODEX_CFG" 2>/dev/null; then
-  if [ "$DRY" -eq 1 ]; then echo "would add the statusline to $CODEX_CFG"
+# Codex: footer provider (MCP), Herdr terminal hook, notas-agentes skill, config keys
+if command -v codex >/dev/null 2>&1; then
+  put "$SRC/codex/statusline/herdr-statusline.py" "$HOME/.codex/statusline/herdr-statusline.py" 755
+  put "$SRC/codex/hooks/herdr-codex-session.py" "$HOME/.codex/hooks/herdr-codex-session.py" 755
+  put "$SRC/claude/skills/notas-agentes/SKILL.md" "$HOME/.codex/skills/notas-agentes/SKILL.md"
+  if [ ! -e "$HOME/.codex/hooks.json" ]; then put "$SRC/codex/hooks.json" "$HOME/.codex/hooks.json"
+  elif ! grep -q herdr-codex-session "$HOME/.codex/hooks.json"; then
+    echo "note    add the SessionStart hook of codex/hooks.json to ~/.codex/hooks.json by hand"
+  fi
+  if [ "$DRY" -eq 1 ]; then echo "would register the herdr-statusline MCP server and merge codex/config.example.toml"
   else
-    mkdir -p "$HOME/.codex"; touch "$CODEX_CFG"; cp -p "$CODEX_CFG" "$CODEX_CFG.bak-$STAMP"
-    python3 -I - "$CODEX_CFG" "$SRC/codex/config.example.toml" <<'PY'
-import sys
-cfg, example = sys.argv[1], sys.argv[2]
-keys = [l for l in open(example).read().splitlines() if l.startswith("status_line")]
-s = open(cfg).read()
-s = s.replace("[tui]\n", "[tui]\n" + "\n".join(keys) + "\n", 1) if "[tui]\n" in s else s.rstrip("\n") + "\n\n[tui]\n" + "\n".join(keys) + "\n"
-open(cfg, "w").write(s.lstrip("\n"))
-PY
-    echo "codex   statusline added to $CODEX_CFG"
+    codex mcp get herdr-statusline >/dev/null 2>&1 ||
+      { codex mcp add herdr-statusline -- python3 -u "$HOME/.codex/statusline/herdr-statusline.py" >/dev/null && echo "codex   MCP server herdr-statusline added"; }
+    CODEX_CFG="$HOME/.codex/config.toml"
+    touch "$CODEX_CFG"; cp -p "$CODEX_CFG" "$CODEX_CFG.bak-$STAMP"
+    added=$(python3 -I "$SRC/codex/bin/merge-config.py" "$CODEX_CFG" "$SRC/codex/config.example.toml" "$HOME")
+    if [ -n "$added" ]; then echo "codex   $CODEX_CFG: $added"; else rm -f "$CODEX_CFG.bak-$STAMP"; fi
   fi
 fi
 
@@ -98,5 +100,6 @@ for link in "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md"; do
 done
 
 echo
+echo "Codex: trust the Herdr SessionStart hook once with /hooks in a Codex session."
 echo "Not merged automatically: copy the hooks and statusLine of claude/settings.example.json"
 echo "into ~/.claude/settings.json (your own settings stay as they are)."

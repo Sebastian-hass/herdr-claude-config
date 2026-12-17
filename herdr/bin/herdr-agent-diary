@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Asks every Claude agent in Herdr that worked that day to write its daily note (/notas-agentes diario).
+"""Asks every Claude Code and Codex agent in Herdr that worked that day to write its daily note
+(Claude: /notas-agentes diario; Codex: a plain request that triggers its notas-agentes skill).
 
 Run by the systemd user timer herdr-agent-diary.timer on Linux, or the launchd agent com.herdr.agent-diary on
 macOS (18:30, then every 15 minutes until 19:30,
@@ -24,6 +25,7 @@ from datetime import date, datetime, time, timedelta
 HOME = os.path.expanduser("~")
 STATE = f"{HOME}/.local/state/herdr-agent-work"
 PROMPT = "/notas-agentes diario"
+CODEX_PROMPT = "Usa la skill notas-agentes en modo diario"  # Codex has no slash commands for skills
 os.environ["PATH"] = os.pathsep.join([f"{HOME}/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", os.environ.get("PATH", "")])
 
 
@@ -31,6 +33,7 @@ def worked_on(session, day):
     """Any message of the conversation or its subagents with a local timestamp on that day."""
     files = glob.glob(f"{HOME}/.claude/projects/*/{session}.jsonl")
     files += [x for f in files for x in glob.glob(f"{f[:-6]}/subagents/*.jsonl")]
+    files += glob.glob(f"{HOME}/.codex/sessions/*/*/*/rollout-*-{session}.jsonl")
     start = datetime.combine(day, time())
     for f in files:
         if datetime.fromtimestamp(os.path.getmtime(f)) < start:
@@ -64,7 +67,7 @@ def main():
     if not day:
         print("nothing to catch up")
         return
-    prompt = PROMPT if day == date.today() else f"{PROMPT} {day.isoformat()}"
+    suffix = "" if day == date.today() else f" {day.isoformat()}"
     print(f"day {day.isoformat()}")
     done_file = f"{STATE}/diary-{day.isoformat()}.json"
     try:
@@ -75,8 +78,9 @@ def main():
     terminals = json.loads(subprocess.run(["hc", "ls", "--json"], capture_output=True, text=True, timeout=20).stdout or "{}").get("terminals", [])
     for t in terminals:
         address = t.get("address")
-        if t.get("agent") not in ("claude", "claude-code") or t.get("state") != "live":
+        if t.get("agent") not in ("claude", "claude-code", "codex") or t.get("state") != "live":
             continue
+        prompt = (CODEX_PROMPT if t["agent"] == "codex" else PROMPT) + suffix
         # The conversation this terminal shows (its own, or an attached background job).
         session = subprocess.run(["herdr-agent-work", "session", "--terminal", address], capture_output=True, text=True, timeout=30).stdout.strip()
         if not session or session in done:

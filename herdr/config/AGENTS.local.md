@@ -2,8 +2,9 @@
 
 ## Per-agent work (2026-12-14)
 
-What each Claude agent did comes from `~/.local/bin/herdr-agent-work`, which reads the agent's own
-transcript (cached incrementally in `~/.cache/herdr-agent-work/`): worktrees it created, PRs it
+What each Claude or Codex agent did comes from `~/.local/bin/herdr-agent-work`, which reads the agent's own
+transcript (Claude: `~/.claude/projects`; Codex: `~/.codex/sessions` rollouts, terminal → thread from
+`~/.local/state/herdr-agent-work/codex-terminals.json`, written by the Codex SessionStart hook) (cached incrementally in `~/.cache/herdr-agent-work/`): worktrees it created, PRs it
 opened, files it edited, and its daily note. `--terminal tX` resolves the conversation a terminal
 shows (its own or an attached `claude --bg` job) from `~/.claude/sessions/<pid>.json` + the terminal title.
 

@@ -1,5 +1,12 @@
-# Codex footer close to the Claude statusline (merged into ~/.codex/config.toml by install.sh).
-# Codex status in Herdr needs nothing: Herdr detects Codex natively.
+# Merged into ~/.codex/config.toml by install.sh: each key is added only where it isn't set yet.
+# __HOME__ becomes your home folder. Codex status in Herdr needs nothing: Herdr detects Codex natively.
 [tui]
+# Footer like the Claude statusline, from the herdr-statusline MCP provider (codex/statusline/).
+status_line_provider = { server = "herdr-statusline", tool = "statusline" }
+# Built-in footer, used if the provider is unset or fails.
 status_line = ["model-with-reasoning", "current-dir", "git-branch", "pull-request-number", "context-used", "five-hour-limit", "weekly-limit"]
 status_line_use_colors = true
+
+[sandbox_workspace_write]
+# Codex agents write their daily note in the vault and herdr-agent-work keeps its cache here.
+writable_roots = ["__HOME__/herdr-notas", "__HOME__/.cache/herdr-agent-work"]

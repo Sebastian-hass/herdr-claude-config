@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What one Claude Code agent did: the worktrees it created, the PRs it opened (GitHub; GitLab MRs too), the files it edited,
+"""What one Claude Code or Codex agent did: the worktrees it created, the PRs it opened (GitHub; GitLab MRs too), the files it edited,
 and its daily note in the vault. Read from the agent's own transcript, so it also covers work done
 before this script existed.
 
@@ -11,8 +11,9 @@ Usage:
   herdr-agent-work notes   [--date YYYY-MM-DD]                       every agent note of that day
   herdr-agent-work session [--terminal T]                            the session a Herdr terminal shows
 
-Without --session/--terminal: this Claude session ($CLAUDE_CODE_SESSION_ID), else the session in
-this Herdr terminal ($HC_TERMINAL_ID). Used by the Claude statusline, the Herdr app panels
+Without --session/--terminal: this Claude session ($CLAUDE_CODE_SESSION_ID) or Codex thread ($CODEX_THREAD_ID),
+else the session in this Herdr terminal ($HC_TERMINAL_ID). Used by the Claude statusline, the Codex footer
+(herdr-statusline MCP provider), the Herdr app panels
 (Changes, PR, Notes, the worktree/PR popups) and the /notas-agentes skill.
 """
 
@@ -23,14 +24,19 @@ import re
 import shlex
 import subprocess
 import sys
-from datetime import date
+import time
+from datetime import date, datetime
+from urllib.parse import unquote
 
 HOME = os.path.expanduser("~")
 PROJECTS = f"{HOME}/.claude/projects"
+CODEX_SESSIONS = f"{HOME}/.codex/sessions"  # rollout-<time>-<thread>.jsonl under YYYY/MM/DD
+CODEX_INDEX = f"{HOME}/.codex/session_index.jsonl"  # thread names
+CODEX_TERMINALS = f"{HOME}/.local/state/herdr-agent-work/codex-terminals.json"  # written by the Codex SessionStart hook
 SESSIONS = f"{HOME}/.local/state/herdr-app-resume/sessions.json"
 CACHE = f"{HOME}/.cache/herdr-agent-work"
 NOTES_CONFIG = f"{HOME}/.config/herdr-app/mods/notes/config.json"
-PARSER = 10  # bump when the facts read from a transcript change
+PARSER = 11  # bump when the facts read from a transcript change
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 # GitHub pull requests (https://github.com/<owner>/<repo>/pull/<n>) and GitLab merge requests.
 PR_URL = re.compile(r"https?://[\w.-]+/([\w.-]+/[\w.-]+)/pull/(\d+)|https?://[\w.-]+/([\w./-]+?)/-/merge_requests/(\d+)")
@@ -97,6 +103,9 @@ def session_of_terminal(terminal):
     except Exception:
         info = {}
     pid, title = (info.get("foreground") or {}).get("pid"), bare_title(info.get("title"))
+    argv = (info.get("foreground") or {}).get("argv") or []
+    if argv and os.path.basename(argv[0]) == "codex":
+        return codex_session_of_terminal(terminal, info)
     live = live_sessions()
     mine = next((d for d in live if d["pid"] == pid), None)
     candidates = []
@@ -118,17 +127,100 @@ def session_of_terminal(terminal):
         return None
 
 
+def codex_rollout_meta(path):
+    """The session_meta (first line) of a Codex rollout."""
+    try:
+        with open(path, errors="replace") as f:
+            d = json.loads(f.readline())
+        return d.get("payload") or {} if d.get("type") == "session_meta" else {}
+    except Exception:
+        return {}
+
+
+def codex_session_of_terminal(terminal, info):
+    """The Codex thread a Herdr terminal shows: what the SessionStart hook recorded for it, else the
+    newest interactive thread in the terminal's folder."""
+    try:
+        rec = json.load(open(CODEX_TERMINALS)).get(terminal) or {}
+        if rec.get("session") and transcript(rec["session"]):
+            return rec["session"]
+    except Exception:
+        pass
+    fg = info.get("foreground") or {}
+    cwd, started = fg.get("cwd") or info.get("cwd"), process_start(fg.get("pid"))
+    recent = sorted(glob.glob(f"{CODEX_SESSIONS}/*/*/*/rollout-*.jsonl"), key=os.path.getmtime, reverse=True)[:50]
+    mine = []  # interactive threads in that folder, written since this codex process started
+    for path in recent:
+        meta = codex_rollout_meta(path)
+        if meta.get("cwd") != cwd or meta.get("source") != "cli" or (started and os.path.getmtime(path) < started):
+            continue
+        try:
+            created = datetime.fromisoformat(meta["timestamp"].replace("Z", "+00:00")).timestamp()
+        except Exception:
+            created = 0
+        mine.append((created, os.path.getmtime(path), meta.get("id") or meta.get("session_id")))
+    if not mine:
+        return None
+    # The first thread it created (another codex in the same folder starts later), else a resumed one.
+    born = [m for m in mine if started and m[0] >= started - 5]
+    return min(born)[2] if born else max(mine, key=lambda m: m[1])[2]
+
+
+def process_start(pid):
+    """Epoch seconds a process started (ps etime is [[dd-]hh:]mm:ss, locale-free)."""
+    if not pid:
+        return None
+    try:
+        out = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.strip()
+        days, _, rest = out.rpartition("-")
+        parts = [int(x) for x in rest.split(":")]
+        while len(parts) < 3:
+            parts.insert(0, 0)
+        h, m, sec = parts
+        return time.time() - ((int(days) if days else 0) * 86400 + h * 3600 + m * 60 + sec)
+    except Exception:
+        return None
+
+
 def pick_session(args):
     if args.get("session"):
         return args["session"]
     if args.get("terminal"):
         return session_of_terminal(args["terminal"].split("/")[-1])
-    return os.environ.get("CLAUDE_CODE_SESSION_ID") or session_of_terminal(os.environ.get("HC_TERMINAL_ID", ""))
+    return (os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+            or session_of_terminal(os.environ.get("HC_TERMINAL_ID", "")))
 
 
 def transcript(session):
-    found = glob.glob(f"{PROJECTS}/*/{session}.jsonl")
+    found = glob.glob(f"{PROJECTS}/*/{session}.jsonl") + glob.glob(f"{CODEX_SESSIONS}/*/*/*/rollout-*-{session}.jsonl")
     return max(found, key=os.path.getmtime) if found else None
+
+
+def is_codex(path):
+    return path.startswith(CODEX_SESSIONS + "/")
+
+
+def codex_title(session):
+    """The thread's name in Codex's session index (its last rename wins)."""
+    name = None
+    try:
+        with open(CODEX_INDEX, errors="replace") as f:
+            for line in f:
+                if session in line:
+                    try:
+                        d = json.loads(line)
+                    except Exception:
+                        continue
+                    if d.get("id") == session and d.get("thread_name"):
+                        name = d["thread_name"]
+    except OSError:
+        pass
+    return name
+
+
+def short_id(facts):
+    """The session's 8-character tag in note names. Codex ids are UUIDv7 (time first): use their end."""
+    return facts["session"][-8:] if facts.get("agent") == "codex" else facts["session"][:8]
 
 
 # ── Reading a transcript (incremental, cached by offset) ─────────────────────
@@ -274,9 +366,10 @@ def read_facts(session):
             raise ValueError
     except Exception:
         facts = {"parser": PARSER, "session": session, "transcript": path, "offsets": {}, "cwd": None, "title": None, "titles": [],
-                 "worktrees": [], "mrs": [], "files": [], "pending": {}}
+                 "worktrees": [], "mrs": [], "files": [], "pending": {}, "agent": "codex" if is_codex(path) else "claude"}
     # The conversation, then its subagents (Agent tool), which often run the git and gh work.
-    files = [path] + sorted(glob.glob(f"{path[:-6]}/subagents/*.jsonl"))
+    # A Codex rollout holds its own commands and edits.
+    files = [path] if is_codex(path) else [path] + sorted(glob.glob(f"{path[:-6]}/subagents/*.jsonl"))
     changed = False
     for f in files:
         size, start = os.path.getsize(f), facts["offsets"].get(f, 0)
@@ -286,9 +379,16 @@ def read_facts(session):
             fh.seek(start)
             data = fh.read()
         end = data.rfind(b"\n") + 1  # a half-written last line waits for the next read
-        read_lines(facts, data[:end].splitlines(), main=f == path)
+        if is_codex(f):
+            read_codex_lines(facts, data[:end].splitlines())
+        else:
+            read_lines(facts, data[:end].splitlines(), main=f == path)
         facts["offsets"][f] = start + end
         changed = True
+    if facts.get("agent") == "codex":
+        name = codex_title(session)
+        if name and name != facts["title"]:
+            facts["title"], changed = name, True
     if changed:
         tmp = f"{cache}.{os.getpid()}.tmp"
         json.dump(facts, open(tmp, "w"))
@@ -343,17 +443,53 @@ def read_lines(facts, lines, main):
                     if "wt" in p and not failed:
                         add_worktree(facts, p["wt"])
                     elif p.get("mr"):
-                        for m in PR_URL.finditer(out):
-                            url = m.group(0)
-                            if not any(x["url"] == url for x in facts["mrs"]):
-                                github = m.group(1) is not None
-                                facts["mrs"].append({"url": url, "host": "github" if github else "gitlab",
-                                                     "project": m.group(1) if github else m.group(3),
-                                                     "iid": int(m.group(2) if github else m.group(4)), "at": p["at"], "cwd": p["cwd"]})
+                        add_prs(facts, out, p["at"], p["cwd"])
                     elif p.get("enter") and not failed:
                         m = re.search(r"(/\S+/\.claude/worktrees/[^\s'\"]+)", out)
                         if m:
                             add_worktree(facts, {"path": m.group(1).rstrip(".,"), "branch": None, "at": p["at"]})
+
+
+def add_prs(facts, out, at, cwd):
+    """The pull/merge request URLs a PR-creating command printed."""
+    for m in PR_URL.finditer(out):
+        url = m.group(0)
+        if not any(x["url"] == url for x in facts["mrs"]):
+            github = m.group(1) is not None
+            facts["mrs"].append({"url": url, "host": "github" if github else "gitlab",
+                                 "project": m.group(1) if github else m.group(3),
+                                 "iid": int(m.group(2) if github else m.group(4)), "at": at, "cwd": cwd})
+
+
+def read_codex_lines(facts, lines):
+    """A Codex rollout: session_meta, then completed items (CommandExecution, FileChange, ...)."""
+    for raw in lines:
+        try:
+            d = json.loads(raw)
+        except Exception:
+            continue
+        p = d.get("payload") or {}
+        if d.get("type") == "session_meta":
+            facts["cwd"] = facts["cwd"] or p.get("cwd")
+            continue
+        if p.get("type") != "item_completed":
+            continue
+        item, at = p.get("item") or {}, d.get("timestamp")
+        if item.get("type") == "CommandExecution":
+            cmd = item.get("command")
+            cmd = cmd[-1] if isinstance(cmd, list) and cmd else str(cmd or "")  # [shell, -lc, script]
+            cwd = item.get("cwd") or facts["cwd"] or HOME
+            cwd = unquote(cwd[7:]) if cwd.startswith("file://") else cwd
+            if item.get("exit_code") == 0 and "worktree" in cmd and "add" in cmd:
+                for wt in worktree_adds(cmd, cwd):
+                    wt["at"] = at
+                    add_worktree(facts, wt)
+            if creates_mr(cmd):
+                add_prs(facts, item.get("aggregated_output") or "", at, cwd)
+        elif item.get("type") == "FileChange" and item.get("status") == "completed":
+            for f in item.get("changes") or {}:
+                if f not in facts["files"]:
+                    facts["files"].append(f)
 
 
 def add_worktree(facts, wt):
@@ -381,11 +517,11 @@ def describe_worktree(wt):
 def note_path(facts, day):
     folder = facts.get("cwd") or HOME
     repo = repo_name(folder) or ("home" if folder == HOME else os.path.basename(folder))
-    return f"{vault()}/agentes/{day}/{day} {repo} {facts['session'][:8]}.md", repo
+    return f"{vault()}/agentes/{day}/{day} {repo} {short_id(facts)}.md", repo
 
 
 def summary(facts, counts_only=False):
-    out = {"session": facts["session"], "title": facts["title"], "cwd": facts["cwd"],
+    out = {"session": facts["session"], "agent": facts.get("agent", "claude"), "title": facts["title"], "cwd": facts["cwd"],
            "counts": {"worktrees": len(facts["worktrees"]), "mrs": len(facts["mrs"]), "files": len(files_in_git(facts))}}
     if counts_only:
         return out
@@ -399,7 +535,7 @@ def summary(facts, counts_only=False):
 
 
 def latest_note(facts):
-    found = glob.glob(f"{vault()}/agentes/*/* {facts['session'][:8]}.md")
+    found = glob.glob(f"{vault()}/agentes/*/* {short_id(facts)}.md")
     return max(found) if found else None
 
 
@@ -480,7 +616,7 @@ def create_note(facts, path, repo, day):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     title = facts.get("title") or repo
     with open(path, "w") as f:
-        f.write(f"---\nfecha: {day}\nagente: \"{title}\"\nrepo: {repo}\nsesion: {facts['session']}\ntags: [agente, diario]\n---\n\n"
+        f.write(f"---\nfecha: {day}\nagente: \"{title}\"\nharness: {facts.get('agent', 'claude')}\nrepo: {repo}\nsesion: {facts['session']}\ntags: [agente, diario]\n---\n\n"
                 f"# {day} · {title}\n\n## Hecho hoy\n\n## Pendiente\n\n## Relacionado\n")
 
 
@@ -505,7 +641,7 @@ def main():
     session = pick_session(args)
     facts = read_facts(session) if session else None
     if not facts:
-        print(json.dumps({"error": "no Claude session found", "session": session}))
+        print(json.dumps({"error": "no Claude or Codex session found", "session": session}))
         return 1
     if cmd == "session":
         print(session)

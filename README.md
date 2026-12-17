@@ -26,8 +26,19 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
 - **Mascot layout** (`layouts/mascots.json`): agents sidebar with mascots, tabs
   and a Files panel with editing.
 
-- **Codex too.** Herdr shows Codex agents natively; `install.sh` gives Codex a
-  footer close to the Claude statusline (`codex/config.example.toml`).
+- **Codex too.** Herdr shows Codex agents natively. `herdr-agent-work` also reads
+  Codex threads (`~/.codex/sessions` rollouts: commands, `apply_patch` edits), so
+  Codex agents get the same per-agent worktrees, PRs, changes and daily notes:
+  - footer: `codex/statusline/herdr-statusline.py`, a Codex statusline provider
+    (stdio MCP server `herdr-statusline`) drawing the Claude statusline's fields,
+    with `⑂N` and `PR N`;
+  - `codex/hooks/herdr-codex-session.py` (SessionStart hook) records which thread
+    runs in which Herdr terminal; trust it once with `/hooks` in Codex. Without
+    it, the thread is guessed from the terminal's folder and process start;
+  - the `notas-agentes` skill is installed for Codex too, the 18:30 timer asks
+    Codex agents with "Usa la skill notas-agentes en modo diario", and
+    `sandbox_workspace_write.writable_roots` lets them write in the vault;
+  - `codex/config.example.toml` is merged key by key into `~/.codex/config.toml`.
 - **Shared global rules.** `~/.agents/AGENTS.md` (private, not in this repo) is
   the one file of global instructions: `~/.claude/CLAUDE.md` and
   `~/.codex/AGENTS.md` are symlinks to it, so Claude Code and Codex agents both
@@ -61,6 +72,7 @@ Then merge `claude/settings.example.json` into `~/.claude/settings.json`
 | `herdr/launchd/` | `~/Library/LaunchAgents/` (macOS; log in `~/Library/Logs/herdr-agent-diary.log`) |
 | `herdr/systemd/` | `~/.config/systemd/user/` (Linux) |
 | `claude/` | `~/.claude/` (hooks, statusline, `notas-agentes` skill) |
+| `codex/` | `~/.codex/` (statusline provider, SessionStart hook, config keys; the skill goes to `~/.codex/skills/`) |
 
 ## How the per-agent tracking works
 

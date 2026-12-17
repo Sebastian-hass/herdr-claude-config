@@ -7,13 +7,14 @@ description: >-
   argumentos, o con un tema, consulta sus notas y las de los otros agentes para retomar contexto.
   Se lanza sola a las 18:30 en cada agente con actividad ese día. Úsala también cuando el usuario
   diga "consulta tus notas", "mira las notas de los otros agentes", "documenta lo de hoy",
-  "apunta el progreso", "qué hicieron los otros agentes" o "conecta las notas".
+  "apunta el progreso", "qué hicieron los otros agentes", "conecta las notas" o "usa la skill
+  notas-agentes en modo diario" (así se lo pide el temporizador a los agentes Codex).
 argument-hint: "[diario [YYYY-MM-DD] | <tema a buscar>]"
 ---
 
 # Notas de agentes
 
-El vault es `~/herdr-notas` (Obsidian). Cada sesión de Claude tiene **una nota por día**:
+El vault es `~/herdr-notas` (Obsidian). Cada sesión de agente (Claude Code o Codex) tiene **una nota por día**:
 `agentes/<YYYY-MM-DD>/<YYYY-MM-DD> <repo> <sesión8>.md`. El panel Notes de Herdr abre esa nota
 cuando el usuario enfoca al agente, así que es lo que él lee para saber qué hiciste.
 
@@ -55,8 +56,8 @@ de tiempo de tu conversación para separar ese día de los siguientes.
 
 ## Modo consulta (sin argumentos, o con un tema)
 
-1. Tus notas: `ls ~/herdr-notas/agentes/*/*<sesión8>.md` (los 8 primeros caracteres de la sesión
-   salen en la ruta de `note`). Léelas de la más reciente hacia atrás.
+1. Tus notas: `ls ~/herdr-notas/agentes/*/*<sesión8>.md` (ese identificador de 8 caracteres
+   sale en la ruta de `note`). Léelas de la más reciente hacia atrás.
 2. Las de los otros agentes: `herdr-agent-work notes` de hoy y de los últimos días hábiles
    (`--date`); si hay tema, `grep -ril "<tema>" ~/herdr-notas/agentes` primero.
 3. Resume al usuario lo relevante para la tarea actual: qué hay hecho, por quién (nota con
