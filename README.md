@@ -23,8 +23,16 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
   each idle agent that worked that day to run `/notas-agentes diario`: it writes what it did and
   links related notes of the other agents. If the laptop was asleep, it
   catches up the missed day.
+- **Agent status from Claude's own state (Linux).** The `herdr-claude-status`
+  service reads `~/.claude/sessions/<pid>.json` and the job state of the
+  conversation each Herdr terminal shows (attached `claude --bg` jobs too) and
+  sets working / needs you / done / idle once a second. Event hooks miss
+  interrupts and usage limits, and report permission prompts late. While the
+  service runs, the `herdr-status.sh` hook stays quiet; on macOS the hook does
+  the reporting.
 - **Mascot layout** (`layouts/mascots.json`): agents sidebar with mascots, tabs
-  and a Files panel with editing.
+  and a Files panel with editing; the right panel sits flush against the work
+  area, like the left sidebar.
 
 - **Codex too.** Herdr shows Codex agents natively. `herdr-agent-work` also reads
   Codex threads (`~/.codex/sessions` rollouts: commands, `apply_patch` edits), so

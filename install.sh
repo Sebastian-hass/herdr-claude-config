@@ -52,7 +52,7 @@ if [ "$(uname)" = Darwin ]; then
   fi
 elif command -v systemctl >/dev/null 2>&1; then
   for f in "$SRC"/herdr/systemd/*; do put "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
-  [ "$DRY" -eq 1 ] || { systemctl --user daemon-reload && systemctl --user enable --now herdr-agent-diary.timer; }
+  [ "$DRY" -eq 1 ] || { systemctl --user daemon-reload && systemctl --user enable --now herdr-agent-diary.timer herdr-claude-status.service; }
 fi
 
 # Claude Code: hooks, statusline, skill, RTK notes
