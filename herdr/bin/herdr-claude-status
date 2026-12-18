@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Mirrors Claude Code's own state into Herdr's agent status (OSC 7501), once a second.
+
+Herdr shows a terminal's agent status from what the program reports. Claude's hooks report
+events (a tool starts, a turn stops), which misses interrupts, rate limits and the moment a
+permission prompt appears, and never reaches Herdr for a `claude --bg` job attached to a terminal.
+Claude itself keeps the live state: ~/.claude/sessions/<pid>.json (`status`: busy, idle, waiting)
+and, for background jobs, ~/.claude/jobs/<id>/state.json (`state`: working, blocked, done).
+This reads them for the conversation each terminal shows and writes the status to that
+terminal, only when it changes. Run by the systemd user service herdr-claude-status.
+While it runs, ~/.local/state/herdr-claude-status.pid holds its pid, and the hook
+~/.claude/hooks/herdr-status.sh then stays quiet so that only one of them reports.
+"""
+
+import glob
+import json
+import os
+import subprocess
+import time
+
+HOME = os.path.expanduser("~")
+PIDFILE = f"{HOME}/.local/state/herdr-claude-status.pid"
+os.environ["PATH"] = os.pathsep.join([f"{HOME}/.local/bin", "/home/linuxbrew/.linuxbrew/bin", os.environ.get("PATH", "")])
+
+
+def run(*args, timeout=10):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return ""
+
+
+def alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def live_sessions():
+    """sessionId -> Claude's record of its live process."""
+    out = {}
+    for f in glob.glob(f"{HOME}/.claude/sessions/*.json"):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        if d.get("pid") and d.get("sessionId") and alive(d["pid"]):
+            out[d["sessionId"]] = d
+    return out
+
+
+def job_state(session):
+    try:
+        return json.load(open(f"{HOME}/.claude/jobs/{session[:8]}/state.json"))
+    except Exception:
+        return {}
+
+
+def status_of(session, live):
+    """working, blocked or idle, from Claude's own records of that conversation."""
+    status = live.get(session, {}).get("status")
+    if status == "waiting":
+        return "blocked"
+    if status == "busy":
+        return "working"
+    # An idle job that cannot go on says why (a usage limit, for example). Its `state` alone is
+    # not enough: Claude also leaves it "blocked" while the job works or waits for a new prompt.
+    if job_state(session).get("needs"):
+        return "blocked"
+    return "idle"
+
+
+def main():
+    os.makedirs(os.path.dirname(PIDFILE), exist_ok=True)
+    with open(PIDFILE, "w") as fh:
+        fh.write(str(os.getpid()))
+    last = {}      # terminal -> status written
+    resolved = {}  # terminal -> (pid, title, session, tty)
+    while True:
+        try:
+            terminals = json.loads(run("hc", "ls", "--json") or "{}").get("terminals", [])
+        except Exception:
+            terminals = []
+        live = live_sessions()
+        seen = set()
+        for t in terminals:
+            address = t.get("address")
+            if t.get("agent") != "claude" or t.get("state") != "live" or "/" in (address or ""):
+                continue
+            seen.add(address)
+            try:
+                info = json.loads(run("hc", "get", address, "--json") or "{}")
+            except Exception:
+                continue
+            fg = info.get("foreground") or {}
+            if fg.get("name") != "claude":
+                continue
+            key = (fg.get("pid"), info.get("title"))
+            cached = resolved.get(address)
+            if not cached or cached[:2] != key:
+                session = run("herdr-agent-work", "session", "--terminal", address, timeout=30).strip()
+                tty = run("ps", "-o", "tty=", "-p", str(fg.get("pid"))).strip()
+                cached = resolved[address] = (*key, session, tty)
+            session, tty = cached[2], cached[3]
+            if not session or not tty.startswith(("pts/", "ttys")):
+                continue
+            state = status_of(session, live)
+            prev = last.get(address)
+            if state == prev or (state == "idle" and prev == "done"):
+                continue
+            # A turn that ended while the agent was working is "done" until someone looks at it.
+            report = "done" if state == "idle" and prev == "working" else state
+            try:
+                with open(f"/dev/{tty}", "w") as fh:
+                    fh.write(f"\033]7501;state={report}:app=claude\007")
+                last[address] = report
+            except OSError:
+                resolved.pop(address, None)
+        for gone in set(last) - seen:
+            last.pop(gone, None)
+            resolved.pop(gone, None)
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
