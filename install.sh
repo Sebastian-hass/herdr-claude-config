@@ -29,6 +29,14 @@ put "$SRC/herdr/config/$KEYS" "$HOME/.config/herdr-app/keys.json"
 # Helper scripts (per-agent work, daily notes, + menu programs)
 for f in "$SRC"/herdr/bin/*; do put "$f" "$HOME/.local/bin/$(basename "$f")" 755; done
 
+# Show the mascots layout: the agents' pets live in it, and Herdr starts on "main".
+if [ "$DRY" -eq 1 ]; then echo "would switch Herdr to the mascots layout"
+elif command -v herdr-app >/dev/null 2>&1 && herdr-app do layout.switch --name mascots >/dev/null 2>&1; then
+  echo "layout  Herdr now shows the mascots layout"
+else
+  echo "note    open Herdr and pick the mascots layout (ctrl-shift-l) to see the agents' pets"
+fi
+
 # Notes vault (Obsidian): ~/herdr-notas, agent notes under agentes/<day>/
 VAULT="$HOME/herdr-notas"
 if [ "$DRY" -eq 1 ]; then echo "would create vault $VAULT"
