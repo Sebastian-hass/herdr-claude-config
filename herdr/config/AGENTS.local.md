@@ -19,3 +19,13 @@ shows (its own or an attached `claude --bg` job) from `~/.claude/sessions/<pid>.
   sent at 18:30 by `~/.local/bin/herdr-agent-diary` (systemd user timer `herdr-agent-diary.timer` on Linux, launchd agent
   `~/Library/LaunchAgents/com.herdr.agent-diary.plist` on macOS,
   retries until 19:30, only to idle/done agents that worked that day).
+
+## Windows
+
+- Installed by `install.ps1`. Helpers in `~/.local/bin` run through `<name>.cmd` shims (`py -3 -X utf8`); mods call them
+  with `py -3 -X utf8 <path>`, and `programs.json` comes from `programs.windows.json` (`cmd /d /c <name>`).
+- Agent status is native: no `herdr-status.sh` hook, no `herdr-claude-status` service.
+- Daily notes: Task Scheduler task `\Herdr\AgentDiary` (`pyw.exe -3 -I herdr-agent-diary`, output in
+  `~/.local/state/herdr-agent-work/diary.log`), same slots as the systemd timer, StartWhenAvailable for missed ones.
+- Herdr `settings.json` is kept as it is; the installer only adds missing top-level keys.
+- Never call `os.kill(pid, 0)` on Windows: it terminates the process.

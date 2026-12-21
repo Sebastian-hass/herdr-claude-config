@@ -62,6 +62,7 @@ de tiempo de tu conversación para separar ese día de los siguientes.
    (`--date`); si hay tema, `grep -ril "<tema>" ~/herdr-notas/agentes` primero.
 3. Resume al usuario lo relevante para la tarea actual: qué hay hecho, por quién (nota con
    enlace) y qué sigue pendiente. Luego sigue con la tarea.
+   En PowerShell (Windows) usa `Get-ChildItem` y `Select-String -Path ... -Pattern` en lugar de `ls` y `grep -ril`.
 
 ## Reglas
 
