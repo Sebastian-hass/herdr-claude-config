@@ -160,14 +160,22 @@ export default class Agents extends View {
     else localStorage.removeItem("pins");
   }
 
-  // Each space keeps the pet it first got: the least used one at that moment.
-  // Shared, so a copy in another layout agrees.
-  pet(space) {
-    const pets = shared("mascots.pets") ?? {};
-    if (SPECIES.includes(pets[space])) return pets[space];
-    const used = Object.values(pets);
-    const pick = SPECIES.reduce((best, s) => (used.filter((u) => u === s).length < used.filter((u) => u === best).length ? s : best));
-    setShared("mascots.pets", { ...pets, [space]: pick });
+  // Each agent (by terminal address) keeps the pet it first got: a random one among those
+  // its live neighbours use least, so pets vary and repeat only once all species are taken.
+  // Pets of agents that are gone are dropped. Shared, so a copy in another layout agrees.
+  pet(address) {
+    // this.newPets: picks made this session, in case shared() lags behind setShared within one render.
+    this.newPets ??= {};
+    const pets = { ...(shared("mascots.pets") ?? {}), ...this.newPets };
+    if (SPECIES.includes(pets[address])) return pets[address];
+    const live = new Set([...agents(), ...terminals()].map((a) => a.address));
+    const kept = Object.fromEntries(Object.entries(pets).filter(([k, v]) => live.has(k) && SPECIES.includes(v)));
+    const count = (s) => Object.values(kept).filter((u) => u === s).length;
+    const least = Math.min(...SPECIES.map(count));
+    const choices = SPECIES.filter((s) => count(s) === least);
+    const pick = choices[Math.floor(Math.random() * choices.length)];
+    this.newPets[address] = pick;
+    setShared("mascots.pets", { ...kept, [address]: pick });
     return pick;
   }
 
@@ -389,7 +397,7 @@ export default class Agents extends View {
           cx.stop_propagation();
           this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
           cx.notify();
-        })).child(mascot(t, a, this.pet(a.space)));
+        })).child(mascot(t, a, this.pet(a.address)));
       const info = v_flex().flex_1().min_w(0).gap(3)
         .child(h_flex().items_center().gap(6)
           .child(div().flex_none().px(6).h(16).rounded(5).bg(color + "26").text_size(9.5).font_bold().text_color(color).flex().items_center().child(LABEL[a.status] ?? "???"))
