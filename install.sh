@@ -30,11 +30,17 @@ put "$SRC/herdr/config/$KEYS" "$HOME/.config/herdr-app/keys.json"
 for f in "$SRC"/herdr/bin/*; do put "$f" "$HOME/.local/bin/$(basename "$f")" 755; done
 
 # Show the mascots layout: the agents' pets live in it, and Herdr starts on "main".
-if [ "$DRY" -eq 1 ]; then echo "would switch Herdr to the mascots layout"
-elif command -v herdr-app >/dev/null 2>&1 && herdr-app do layout.switch --name mascots >/dev/null 2>&1; then
+# Only while Herdr is still on "main", so a reinstall keeps a layout the user picked.
+if [ "$DRY" -eq 1 ]; then echo "would switch Herdr to the mascots layout (if it is on main)"
+elif ! command -v herdr-app >/dev/null 2>&1 ||
+     ! cur=$(herdr-app status 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("layout") or "")' 2>/dev/null); then
+  echo "note    open Herdr and pick the mascots layout (ctrl-shift-l) to see the agents' pets"
+elif [ -n "$cur" ] && [ "$cur" != main ]; then
+  echo "layout  Herdr keeps the $cur layout"
+elif err=$(herdr-app do layout.switch --name mascots 2>&1 >/dev/null); then
   echo "layout  Herdr now shows the mascots layout"
 else
-  echo "note    open Herdr and pick the mascots layout (ctrl-shift-l) to see the agents' pets"
+  echo "note    could not switch to the mascots layout ($err): pick it with ctrl-shift-l"
 fi
 
 # Notes vault (Obsidian): ~/herdr-notas, agent notes under agentes/<day>/

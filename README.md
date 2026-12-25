@@ -71,7 +71,8 @@ cd herdr-claude-config
 Then merge `claude/settings.example.json` into `~/.claude/settings.json`
 (the `hooks` and `statusLine` keys).
 
-`install.sh` switches Herdr to the `mascots` layout when the app is running.
+`install.sh` switches Herdr to the `mascots` layout when the app is running and
+still on its default `main` layout (a layout you picked yourself is kept).
 Otherwise open Herdr and pick it with `ctrl-shift-l` (or
 `herdr-app do layout.switch --name mascots`): Herdr starts on its own `main`
 layout, which has no mascots, so until then the agents show no pets.
