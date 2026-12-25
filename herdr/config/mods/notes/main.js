@@ -246,7 +246,8 @@ export default class Notes extends View {
       TextView.markdown(`md-${this.active}`, wikilinks(ed.value())).size_full().scrollable(true).selectable(true).text_size(13.5)
         .on_link_click((url, cx) => {
           if (url.startsWith("note:")) cx.spawn(async (cx) => this.select(cx, `${decodeURIComponent(url.slice(5))}.md`));
-          else openUrl(url);
+          // Only web links: a note could link a local program, and opening it would run it.
+          else if (/^https?:\/\//i.test(url)) openUrl(url);
         }));
   }
 

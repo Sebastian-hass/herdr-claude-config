@@ -32,6 +32,8 @@ def resume_command(shell, cwd, flags, session):
         q = lambda s: "'" + str(s).replace("'", "''") + "'"
         return " ".join([f"Set-Location -LiteralPath {q(cwd)};", "claude", *map(q, flags), "--resume", q(session)])
     if shell == "cmd":
+        # cmd expands %NAME% even inside double quotes and has no escape for it on its command line,
+        # so a folder with %...% in its name (rare) is not reached; PowerShell terminals are not affected.
         q = lambda s: '"' + str(s).replace('"', '""') + '"'
         return " ".join(["cd", "/d", q(cwd), "&&", "claude", *map(q, flags), "--resume", q(session)])
     return " ".join(["cd", shlex.quote(cwd), "&&", "claude", *map(shlex.quote, flags), "--resume", shlex.quote(session)])

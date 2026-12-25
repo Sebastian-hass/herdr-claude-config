@@ -82,6 +82,9 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun   # see what would 
 powershell -ExecutionPolicy Bypass -File install.ps1           # backups as *.bak-<time>
 ```
 
+`-ExecutionPolicy Bypass` lets this one PowerShell process run the unsigned script; it does not
+change your machine's execution policy.
+
 It also merges `claude/settings.windows.example.json` into `~/.claude/settings.json`
 (hooks appended, nothing of yours removed; `statusLine` is replaced, the old one is backed up).
 Add `-LinkRules` to link `~\.claude\CLAUDE.md` to `~\.agents\AGENTS.md` (needs Developer Mode).
