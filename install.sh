@@ -4,6 +4,10 @@
 # Usage: ./install.sh [--dry-run]
 set -eu
 
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) echo "On Windows use install.ps1 (PowerShell)"; exit 1;;
+esac
+
 DRY=0
 [ "${1:-}" = "--dry-run" ] && DRY=1
 SRC=$(cd "$(dirname "$0")" && pwd)
@@ -19,7 +23,7 @@ put() { # put <source> <target> [mode]
 }
 
 # Herdr app: mods, layout, keys, programs, icons
-(cd "$SRC/herdr/config" && find . -type f ! -name 'keys*.json') | while read -r f; do
+(cd "$SRC/herdr/config" && find . -type f ! -name 'keys*.json' ! -name '*.windows.json') | while read -r f; do
   put "$SRC/herdr/config/$f" "$HOME/.config/herdr-app/${f#./}"
 done
 # Key bindings: cmd-based on macOS (keys.macos.json), ctrl/alt-based on Linux (keys.json)

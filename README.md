@@ -1,7 +1,7 @@
 # Herdr app + Claude Code setup
 
 My setup for running several Claude Code agents side by side in the
-Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macOS and Linux.
+Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macOS, Linux and Windows.
 
 ## What it does
 
@@ -19,7 +19,7 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
     listed, and open in the browser.
   - **Notes** (`notes`): the agent's daily note in an Obsidian vault
     (`~/herdr-notas/agentes/<day>/`).
-- **Daily notes.** At 18:30 a timer (launchd on macOS, systemd on Linux) asks
+- **Daily notes.** At 18:30 a timer (launchd on macOS, systemd on Linux, Task Scheduler on Windows) asks
   each idle agent that worked that day to run `/notas-agentes diario`: it writes what it did and
   links related notes of the other agents. If the laptop was asleep, it
   catches up the missed day.
@@ -55,9 +55,9 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
 ## Requirements
 
 - Herdr app and its `hc` CLI
-- Claude Code, Python 3, Node.js, git
-- `gh` (GitHub CLI, logged in with `gh auth login`) for the PR panel; `jq` for the status hook
-- Obsidian (optional) to browse the vault `~/herdr-notas`, which `install.sh` creates
+- Claude Code, Python 3 (on Windows with the `py` launcher), Node.js, git
+- `gh` (GitHub CLI, logged in with `gh auth login`) for the PR panel; `jq` for the status hook (not needed on Windows)
+- Obsidian (optional) to browse the vault `~/herdr-notas`, which the installer creates
 
 ## Install
 
@@ -77,15 +77,47 @@ Otherwise open Herdr and pick it with `ctrl-shift-l` (or
 `herdr-app do layout.switch --name mascots`): Herdr starts on its own `main`
 layout, which has no mascots, so until then the agents show no pets.
 
+### Windows
+
+In PowerShell (5.1 or newer):
+
+```powershell
+git clone https://github.com/Sebastian-hass/herdr-claude-config.git
+cd herdr-claude-config
+powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun   # see what would change
+powershell -ExecutionPolicy Bypass -File install.ps1           # backups as *.bak-<time>
+```
+
+`-ExecutionPolicy Bypass` lets this one PowerShell process run the unsigned script; it does not
+change your machine's execution policy.
+
+It also merges `claude/settings.windows.example.json` into `~/.claude/settings.json`
+(hooks appended, nothing of yours removed; `statusLine` is replaced, the old one is backed up).
+Add `-LinkRules` to link `~\.claude\CLAUDE.md` to `~\.agents\AGENTS.md` (needs Developer Mode).
+
+What differs from macOS and Linux:
+
+- Herdr reports agent status natively, so there is no `herdr-status.sh` hook and no
+  `herdr-claude-status` service.
+- The daily notes run from Task Scheduler (`\Herdr\AgentDiary`, same slots as the timers)
+  instead of launchd or systemd.
+- Every helper in `~/.local/bin` gets a `<name>.cmd` shim that runs it with `py -3`;
+  `~/.local/bin` must be on your user `PATH` (the installer warns if it is not).
+- Herdr's `settings.json` is never overwritten: only keys missing from yours are added, so
+  your zoom and appearance stay.
+- Codex steps run only if `codex` is on `PATH`; they are untested on Windows.
+
 ## Layout
 
 | Path | Installs to |
 |---|---|
-| `herdr/config/` | `~/.config/herdr-app/` (mods, layout, keys, programs, icons; `keys.macos.json` becomes `keys.json` on macOS) |
+| `herdr/config/` | `~/.config/herdr-app/` (mods, layout, keys, programs, icons; `keys.macos.json` becomes `keys.json` on macOS; on Windows `programs.windows.json` becomes `programs.json` and `settings.json` is only merged) |
 | `herdr/bin/` | `~/.local/bin/` (`herdr-agent-work`, `herdr-agent-diary`, …) |
 | `herdr/launchd/` | `~/Library/LaunchAgents/` (macOS; log in `~/Library/Logs/herdr-agent-diary.log`) |
 | `herdr/systemd/` | `~/.config/systemd/user/` (Linux) |
-| `claude/` | `~/.claude/` (hooks, statusline, `notas-agentes` skill) |
+| `install.ps1` | Windows installer; registers the `\Herdr\AgentDiary` task instead of launchd/systemd |
+| `claude/bin/merge-settings.py` | used by `install.ps1` to merge JSON settings (stays in the repo) |
+| `claude/` | `~/.claude/` (hooks, statusline, `notas-agentes` skill; on Windows `settings.windows.example.json` is merged and `herdr-status.sh` is skipped) |
 | `codex/` | `~/.codex/` (statusline provider, SessionStart hook, config keys; the skill goes to `~/.codex/skills/`) |
 
 ## How the per-agent tracking works
