@@ -76,6 +76,7 @@ function icon(p, size, color) {
 }
 
 const SPECIES = ["blob", "cat", "frog", "ghost", "robot", "axolotl", "capybara", "penguin", "octopus", "mushroom", "dino", "bee"];
+const KEEP_PETS = 64; // pets stored in the shared map (live agents and recent ones)
 const MOOD = { idle: "sleep", working: "work", blocked: "alarm", done: "happy" };
 const LABEL = { idle: "IDLE", working: "WORKING", blocked: "NEEDS YOU", done: "DONE" };
 const CONFETTI = [
@@ -162,20 +163,22 @@ export default class Agents extends View {
 
   // Each agent (by terminal address) keeps the pet it first got: a random one among those
   // its live neighbours use least, so pets vary and repeat only once all species are taken.
-  // Pets of agents that are gone are dropped. Shared, so a copy in another layout agrees.
+  // Shared, so a copy in another layout agrees. Only the newest KEEP_PETS are stored, so the map
+  // stays small, but an agent missing from a list that is still loading keeps its pet.
   pet(address) {
-    // this.newPets: picks made this session, in case shared() lags behind setShared within one render.
+    // this.newPets: picks made in this view, in case shared() lags behind setShared within one render.
+    // Once the shared map has the address it wins, so every copy of the mod shows the same pet.
     this.newPets ??= {};
-    const pets = { ...(shared("mascots.pets") ?? {}), ...this.newPets };
+    const pets = { ...this.newPets, ...(shared("mascots.pets") ?? {}) };
     if (SPECIES.includes(pets[address])) return pets[address];
     const live = new Set([...agents(), ...terminals()].map((a) => a.address));
-    const kept = Object.fromEntries(Object.entries(pets).filter(([k, v]) => live.has(k) && SPECIES.includes(v)));
-    const count = (s) => Object.values(kept).filter((u) => u === s).length;
+    const count = (s) => Object.entries(pets).filter(([k, v]) => live.has(k) && v === s).length;
     const least = Math.min(...SPECIES.map(count));
     const choices = SPECIES.filter((s) => count(s) === least);
     const pick = choices[Math.floor(Math.random() * choices.length)];
     this.newPets[address] = pick;
-    setShared("mascots.pets", { ...kept, [address]: pick });
+    const stored = Object.entries(pets).filter(([, v]) => SPECIES.includes(v)).slice(-(KEEP_PETS - 1));
+    setShared("mascots.pets", { ...Object.fromEntries(stored), [address]: pick });
     return pick;
   }
 
