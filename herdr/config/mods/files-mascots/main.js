@@ -1,12 +1,25 @@
 // The Files panel, with editing: files open as tabs, edit them, save with ctrl+s.
 // Unsaved edits survive switching tabs, panes and spaces; a file changed on disk reloads by itself,
 // or asks when you changed it too. Files on another machine, and truncated ones, stay read-only.
+// Markdown and PDF files open formatted in their own tab instead (the md-reader mod).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window } from "herdr";
+import { MOD as READER, openReader } from "./open.js";
+import { isReadable } from "./paths.js";
+
+const browsed = new Map(); // space -> the last location shown there
 
 function location() {
   const space = spaces().find(s => s.active), f = focused();
+  // A reader tab has no folder: stay where the panel was.
+  const tab = space?.tabs.find(x => x.active)?.id;
+  if (!f?.terminal && browsed.has(space?.id) && panes().some(p => p.tab === tab && p.mod === READER)) return browsed.get(space.id);
+  const at = focusedLocation(space, f);
+  browsed.set(space?.id, at);
+  return at;
+}
+function focusedLocation(space, f) {
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
@@ -166,6 +179,7 @@ export default class Files extends View {
   }
 
   open(path, cx) {
+    if (isReadable(path)) { openReader(`${this.root}/${path}`, this.on, cx); return; }
     this.active = path;
     if (this.tabs.some(t => t.path === path)) { cx.notify(); return; }
     const tab = { path, code: null, disk: null, error: null, readonly: Boolean(this.on), dirty: false, conflict: null, gone: false };

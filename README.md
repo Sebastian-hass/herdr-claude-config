@@ -33,6 +33,10 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
 - **Mascot layout** (`layouts/mascots.json`): agents sidebar with mascots, tabs
   and a Files panel with editing; the right panel sits flush against the work
   area, like the left sidebar.
+- **Markdown and PDF reader** (`md-reader`): clicking a `.md` or `.pdf` in the Files
+  panel opens it, read-only, in its own tab. It follows changes on disk and links to
+  other files. Markdown shows formatted, with a button for the raw source; PDF pages
+  are images made with PyMuPDF.
 
 - **Codex too.** Herdr shows Codex agents natively. `herdr-agent-work` also reads
   Codex threads (`~/.codex/sessions` rollouts: commands, `apply_patch` edits), so
@@ -57,6 +61,7 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
 - Herdr app and its `hc` CLI
 - Claude Code, Python 3 (on Windows with the `py` launcher), Node.js, git
 - `gh` (GitHub CLI, logged in with `gh auth login`) for the PR panel; `jq` for the status hook (not needed on Windows)
+- PyMuPDF (optional, `pip install pymupdf`) to read PDFs in the Files panel
 - Obsidian (optional) to browse the vault `~/herdr-notas`, which the installer creates
 
 ## Install
