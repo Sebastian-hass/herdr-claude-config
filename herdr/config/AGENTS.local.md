@@ -14,6 +14,8 @@ shows (its own or an attached `claude --bg` job) from `~/.claude/sessions/<pid>.
   (through `gh`); click for details. Without one, the PR of the focused folder's branch.
 - `mods/agent-changes`: clone of the shipped `changes`; with an agent focused shows the diffs of what it
   changed in every repo/worktree it touched; otherwise behaves like `changes`. `layouts/mascots.json` uses it.
+- `mods/md-reader`: read-only tab for `.md` and `.pdf` files (`pdf.js`, and `pdf.py` through PyMuPDF), opened by
+  `mods/files-mascots`. Mods can't import each other: `open.js` and `paths.js` are the same file in both, change both.
 - `mods/notes`: with an agent focused, opens its daily note `~/herdr-notas/agentes/<day>/<day> <repo> <sid8>.md`.
 - Daily notes: skill `~/.claude/skills/notas-agentes` (`/notas-agentes diario` writes and links them),
   sent at 18:30 by `~/.local/bin/herdr-agent-diary` (systemd user timer `herdr-agent-diary.timer` on Linux, launchd agent
