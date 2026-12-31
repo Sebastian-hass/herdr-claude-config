@@ -7,6 +7,8 @@ import { appHome, checking, exec, settings, window } from "herdr";
 const GAP = 14, MARGIN = 24, MAX_WIDTH = 900;
 const IMAGE_WIDTH = 1400; // pixels: sharp at 900 px on a 150% screen, about 11 MB of memory per page
 const AHEAD = 2, BATCH = 4;
+// pdf.py info prunes copies untouched for 7 days (left by crashed readers): an open reader says it's alive.
+const TOUCH_EVERY = 60 * 60 * 1000;
 
 function python(args) {
   const script = [`${appHome()}/mods/md-reader/pdf.py`, ...args.map(String)], timeout = 60000;
@@ -42,7 +44,10 @@ export class PdfView {
     if (checking()) return;
     cx.spawn(async (cx) => {
       await this.load(cx);
+      let touched = Date.now();
       for (;;) {
+        // Also while hidden: a tab can stay open in the background for weeks.
+        if (Date.now() - touched > TOUCH_EVERY) { touched = Date.now(); python(["touch", this.copy]).catch(() => {}); }
         if (!this.visible()) { await cx.sleep(1000); continue; }
         // A helper that ends by itself within a minute, so none is left behind when the tab closes.
         const r = await helper(["wait", this.file, this.stamp ?? "none", 50]).catch(() => null);

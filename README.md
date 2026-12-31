@@ -61,7 +61,7 @@ Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macO
 - Herdr app and its `hc` CLI
 - Claude Code, Python 3 (on Windows with the `py` launcher), Node.js, git
 - `gh` (GitHub CLI, logged in with `gh auth login`) for the PR panel; `jq` for the status hook (not needed on Windows)
-- PyMuPDF (optional, `pip install pymupdf`) to read PDFs in the Files panel
+- PyMuPDF (optional, `python3 -m pip install --user pymupdf`, for the `python3` Herdr runs) to read PDFs in the Files panel
 - Obsidian (optional) to browse the vault `~/herdr-notas`, which the installer creates
 
 ## Install

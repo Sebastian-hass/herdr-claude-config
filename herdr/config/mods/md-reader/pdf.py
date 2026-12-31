@@ -4,6 +4,7 @@
   pdf.py render <file> <copy> <stamp> <width> <pages>   page images (0-based, comma-separated) and their links
   pdf.py wait <file> <stamp> <seconds>        returns when the file changes, or after that long
   pdf.py clean <copy>                         removes one reader copy's images
+  pdf.py touch <copy>                         marks a reader copy as in use, so info doesn't prune it
 
 Prints one line of JSON. <copy> names a folder under data/md-reader/pages.
 """
@@ -35,9 +36,17 @@ def copy_folder(name):
     return PAGES / name
 
 
-def open_pdf(file):
-    import fitz
+def mupdf():
+    """PyMuPDF. Its old module name, fitz, warns on every import in current versions; old ones only have fitz."""
+    try:
+        import pymupdf
+    except ImportError:
+        import fitz as pymupdf
+    return pymupdf
 
+
+def open_pdf(file):
+    fitz = mupdf()
     fitz.TOOLS.mupdf_display_errors(False)
     fitz.TOOLS.mupdf_display_warnings(False)
     # From memory, so whoever writes the PDF can replace it meanwhile.
@@ -64,7 +73,8 @@ def info(file):
     except PermissionError as e:
         return {"stamp": now, "error": str(e)}
     except ImportError:
-        return {"stamp": now, "error": "Reading PDFs needs PyMuPDF for Python 3: pip install pymupdf"}
+        # The Python the app runs may not be the one a plain "pip" installs into: name it.
+        return {"stamp": now, "error": f"Reading PDFs needs PyMuPDF for this Python: {sys.executable} -m pip install --user pymupdf"}
     except Exception as e:
         return {"stamp": now, "error": f"Cannot read this PDF ({e})"}
 
@@ -88,8 +98,7 @@ def links(page):
 
 
 def render(file, copy, wanted, width, pages):
-    import fitz
-
+    fitz = mupdf()
     folder = copy_folder(copy)
     folder.mkdir(parents=True, exist_ok=True)
     out = {}
@@ -122,8 +131,15 @@ def clean(copy):
     return {}
 
 
+def touch(copy):
+    folder = copy_folder(copy)
+    if folder.is_dir():
+        os.utime(folder)
+    return {}
+
+
 if __name__ == "__main__":
-    command = {"info": info, "render": render, "wait": wait, "clean": clean}[sys.argv[1]]
+    command = {"info": info, "render": render, "wait": wait, "clean": clean, "touch": touch}[sys.argv[1]]
     try:
         print(json.dumps(command(*sys.argv[2:])))
     except Exception as e:
