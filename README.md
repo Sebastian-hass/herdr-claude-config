@@ -1,9 +1,19 @@
-# Herdr app + Claude Code setup
+# Herdr setup for Claude Code and Codex
 
-My setup for running several Claude Code agents side by side in the
+My setup for running several Claude Code and Codex agents side by side in the
 Herdr app: per-agent worktrees, GitHub PRs, diffs and daily notes. Works on macOS, Linux and Windows.
 
+<p align="center">
+  <img src="docs/switch-agents.png" width="420" alt="Switching agents in Herdr: the Changes panel shows the cart.py diff for the Claude Code agent and the orders.py diff for the Codex agent">
+</p>
+
 ## What it does
+
+<p align="center">
+  <img src="docs/herdr-demo.gif" width="420" alt="25-second demo: selecting each agent in Herdr updates its diff, pull request and daily note">
+</p>
+
+<sub>The demo uses a local shop repository with simulated sessions and pull requests.</sub>
 
 - **Per-agent counters in the Claude statusline.** `⑂N` is the worktrees that
   agent created and `PR N` the pull requests it opened. Both come from the
